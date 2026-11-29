@@ -10,6 +10,7 @@ import type {
   NewspaperEvent,
   RawIngredientId,
   SeasoningLevel,
+  StallStage,
   TarotCardDef,
   TarotCardId,
   TarotDialogueOption,
@@ -611,13 +612,16 @@ export function generateCustomerOrder(
   inventory?: InventoryState,
   cursedMenuUnlocked = false,
   forceShipperBrand?: 'GREEN' | 'ORANGE',
-  dominantElement?: ElementType
+  dominantElement?: ElementType,
+  stallStage: StallStage = 1
 ): CustomerOrder {
   const difficulty = Math.min(1, orderIndex / 14);
+  const effectiveGenZ = genZUnlocked && stallStage >= 2;
+  const effectiveCursed = cursedMenuUnlocked && stallStage >= 3;
 
-  const pool: CustomerType[] = genZUnlocked
+  const pool: CustomerType[] = effectiveGenZ
     ? ['STUDENT', 'NINJA_LEAD', 'GEN_Z', 'GEN_Z', 'OFFICE', 'APP_SHIPPER']
-    : cursedMenuUnlocked
+    : effectiveCursed
     ? ['STUDENT', 'NINJA_LEAD', 'GEN_Z', 'OFFICE', 'APP_SHIPPER']
     : orderIndex === 0
     ? ['STUDENT']
@@ -626,7 +630,7 @@ export function generateCustomerOrder(
     : ['STUDENT', 'NINJA_LEAD', 'OFFICE', 'APP_SHIPPER'];
 
   const customerType =
-    forceType && (forceType !== 'GEN_Z' || genZUnlocked || cursedMenuUnlocked)
+    forceType && (forceType !== 'GEN_Z' || effectiveGenZ || effectiveCursed)
       ? forceType
       : pickRandom(pool);
 
@@ -808,11 +812,11 @@ export function generateCustomerOrder(
       dialogue = `Quẻ vượng HỎA! Cắt ${targetSlices} khúc với 3 Khô Bò & Sa Tế Nhiều. CẤM Chanh Nhiều & Trân Châu (Thủy khắc Hỏa)!`;
     } else if (el === 'EARTH') {
       requiredToppings.trung_cut = 3;
-      if (genZUnlocked) requiredToppings.pho_mai = 1;
+      if (effectiveGenZ) requiredToppings.pho_mai = 1;
       limeTarget = 'VUA';
       chiliTarget = 'IT';
       forbiddenToppings = ['xoai', 'rau_ram'];
-      dialogue = `Mệnh THỔ cần Trứng Cút${genZUnlocked ? ' + Phô Mai' : ''}! Cắt ${targetSlices} khúc, CẤM bỏ Xoài hoặc Rau Răm (Mộc khắc Thổ)!`;
+      dialogue = `Mệnh THỔ cần Trứng Cút${effectiveGenZ ? ' + Phô Mai' : ''}! Cắt ${targetSlices} khúc, CẤM bỏ Xoài hoặc Rau Răm (Mộc khắc Thổ)!`;
     } else if (el === 'METAL') {
       targetSlices = 6;
       requiredToppings.kho_bo = 2;
@@ -823,7 +827,7 @@ export function generateCustomerOrder(
       dialogue = `Bát tự KIM tinh khiết! Cắt đúng 6 khúc, 2 Khô Bò + 1 Trứng Cút + Chanh Nhiều. CẤM Sa Tế Nhiều (Hỏa khắc Kim)!`;
     } else {
       // WATER
-      if (cursedMenuUnlocked) {
+      if (effectiveCursed || effectiveGenZ) {
         requiredToppings.tran_chau = 2;
         requiredToppings.xoai = 1;
       } else {
@@ -834,7 +838,7 @@ export function generateCustomerOrder(
       chiliTarget = 'IT';
       forbiddenToppings = ['trung_cut', 'pho_mai'];
       dialogue = `Mệnh THỦY nhu hòa! Cắt ${targetSlices} khúc, Chanh Nhiều + ${
-        cursedMenuUnlocked ? 'Trân Châu & Xoài' : 'Xoài & Rau Răm'
+        effectiveCursed || effectiveGenZ ? 'Trân Châu & Xoài' : 'Xoài & Rau Răm'
       }. CẤM Trứng Cút (Thổ khắc Thủy)!`;
     }
     patienceDrainRate = 0.85;
@@ -913,7 +917,7 @@ export function generateCustomerOrder(
     baseReward = dishType === 'CUON' ? 50000 : 45000;
     baseXu = 400;
   } else if (customerType === 'GEN_Z') {
-    if (cursedMenuUnlocked && (!genZUnlocked || Math.random() < 0.7)) {
+    if (effectiveCursed && (!effectiveGenZ || Math.random() < 0.7)) {
       isCursedTrend = true;
       dishType = 'TRON';
       customerLabel = 'Reviewer Gen Z (Trend x3)';
@@ -931,14 +935,16 @@ export function generateCustomerOrder(
       requiredToppings.kho_bo = 2;
       requiredToppings.trung_cut = 1;
       requiredToppings.xoai = 1;
-      requiredToppings.pho_mai = pickRandom([2, 3]);
-      requiredToppings.tran_chau = pickRandom([2, 3]);
+      if (stallStage >= 2) {
+        requiredToppings.pho_mai = pickRandom([2, 3]);
+        requiredToppings.tran_chau = pickRandom([2, 3]);
+      }
       limeTarget = 'IT';
       chiliTarget = pickRandom(['IT', 'VUA']);
       dialogue =
         dishType === 'CUON'
-          ? `Thấy bảng LED xịn quá! Cuốn ${targetSlices} khúc Phô Mai + Trân Châu + Khô Bò trả tiền gấp đôi nè xốp!`
-          : `Quán LED chất quá! Làm hộp ${targetSlices} khúc mix Phô Mai + Trân Châu + Xoài trả gấp đôi nha!`;
+          ? `Thấy bảng LED xịn quá! Cuốn ${targetSlices} khúc ${stallStage >= 2 ? 'Phô Mai + Trân Châu + ' : ''}Khô Bò trả tiền gấp đôi nè xốp!`
+          : `Quán LED chất quá! Làm hộp ${targetSlices} khúc ${stallStage >= 2 ? 'mix Phô Mai + Trân Châu + Xoài' : 'đầy đủ topping'} trả gấp đôi nha!`;
       patienceDrainRate = 1.05;
       baseReward = 90000;
       baseXu = 700;

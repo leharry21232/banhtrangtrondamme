@@ -1,3 +1,4 @@
+import type { StallStage } from '../types';
 import type { WorldInteractable } from '../world';
 import {
   LIGHTING_PRESETS,
@@ -29,6 +30,8 @@ export interface NeighborhoodRenderInput {
   nearbyLocationId: WorldInteractable['id'] | null;
   lighting: TimeOfDayLighting;
   rainActive: boolean;
+  stallStage?: StallStage;
+  marketLocked?: boolean;
   /** Khoảng an toàn trên/dưới (px CSS) để nhãn tên không đè vào HUD hay nút dưới */
   safeInsets: { top: number; bottom: number; left: number; right: number };
 }
@@ -79,10 +82,34 @@ export class NeighborhoodCanvasRenderer {
   private leafTimer = 0;
   private lastCssW = 0;
   private lastCssH = 0;
+  private interactableScreenBoxes: Array<{
+    id: WorldInteractable['id'];
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }> = [];
 
   constructor() {
     this.initTraffic();
     this.initAmbientParticles();
+  }
+
+  public hitTestInteractable(
+    clientX: number,
+    clientY: number,
+    canvas: HTMLCanvasElement,
+  ): WorldInteractable['id'] | null {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (let i = this.interactableScreenBoxes.length - 1; i >= 0; i -= 1) {
+      const box = this.interactableScreenBoxes[i];
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+        return box.id;
+      }
+    }
+    return null;
   }
 
   private initTraffic() {
@@ -273,11 +300,19 @@ export class NeighborhoodCanvasRenderer {
 
     const aspect = cssW / cssH;
     const isPortrait = aspect < 1.15;
-    const virtualH = isPortrait
-      ? MAP_METRICS.portraitVirtualHeight
-      : MAP_METRICS.landscapeVirtualHeight;
-    const virtualW = Math.max(120, Math.round(virtualH * aspect));
+    const isPhonePortrait = cssW <= 600 && aspect < 1;
     const streetW = MAP_METRICS.streetPixelWidth;
+    let virtualW: number;
+    let virtualH: number;
+    if (isPhonePortrait) {
+      virtualW = Math.min(220, Math.max(176, Math.round(streetW * 0.45)));
+      virtualH = Math.max(180, Math.round(virtualW / Math.max(0.4, aspect)));
+    } else {
+      virtualH = isPortrait
+        ? MAP_METRICS.portraitVirtualHeight
+        : MAP_METRICS.landscapeVirtualHeight;
+      virtualW = Math.max(120, Math.round(virtualH * aspect));
+    }
 
     const housesBottomY = Math.round(virtualH * MAP_METRICS.housesEndRatio);
     const sidewalkBottomY = Math.round(virtualH * MAP_METRICS.sidewalkEndRatio);
@@ -304,6 +339,63 @@ export class NeighborhoodCanvasRenderer {
     const scaleY = (cssH * dpr) / virtualH;
     const lighting = LIGHTING_PRESETS[input.lighting];
 
+    // Cập nhật hộp chạm màn hình CSS cho các điểm tương tác và NPC
+    const worldToCssX = (wx: number) => ((wx - this.cameraX) / virtualW) * cssW;
+    const worldToCssY = (wy: number) => (wy / virtualH) * cssH;
+    const worldToCssW = (ww: number) => (ww / virtualW) * cssW;
+    const worldToCssH = (wh: number) => (wh / virtualH) * cssH;
+    const cartFootYForHit = this.logicalYToPixelY(53, virtualH);
+    const stallFootYForHit = this.logicalYToPixelY(51, virtualH);
+    const boxes: typeof this.interactableScreenBoxes = [
+      {
+        id: 'grocery',
+        x: worldToCssX(2),
+        y: worldToCssY(housesBottomY * 0.45),
+        w: worldToCssW(108),
+        h: worldToCssH(housesBottomY * 0.58),
+      },
+      {
+        id: 'snack_shop',
+        x: worldToCssX(110),
+        y: worldToCssY(housesBottomY * 0.45),
+        w: worldToCssW(108),
+        h: worldToCssH(housesBottomY * 0.58),
+      },
+      {
+        id: 'market_stall',
+        x: worldToCssX(326),
+        y: worldToCssY(housesBottomY * 0.45),
+        w: worldToCssW(112),
+        h: worldToCssH(housesBottomY * 0.58),
+      },
+      {
+        id: 'cart',
+        x: worldToCssX(0.24 * streetW - 46),
+        y: worldToCssY(cartFootYForHit - 68),
+        w: worldToCssW(92),
+        h: worldToCssH(72),
+      },
+      {
+        id: 'drink_stall',
+        x: worldToCssX(0.645 * streetW - 34),
+        y: worldToCssY(stallFootYForHit - 54),
+        w: worldToCssW(72),
+        h: worldToCssH(58),
+      },
+    ];
+    for (const npc of input.npcs) {
+      const npcX = (npc.x / 100) * streetW;
+      const npcY = this.logicalYToPixelY(npc.y, virtualH);
+      boxes.push({
+        id: npc.id,
+        x: worldToCssX(npcX - 14),
+        y: worldToCssY(npcY - 32),
+        w: worldToCssW(28),
+        h: worldToCssH(36),
+      });
+    }
+    this.interactableScreenBoxes = boxes;
+
     // 1. Vẽ thế giới pixel art (tắt làm mượt để giữ nét pixel art sắc cạnh)
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -313,7 +405,7 @@ export class NeighborhoodCanvasRenderer {
     const viewRight = this.cameraX + virtualW + 30;
 
     // Bầu trời + dãy nhà phố ống Sài Gòn + dây điện
-    drawSkyAndShophouses(ctx, viewLeft, viewRight, streetW, housesBottomY, lighting, timeSec);
+    drawSkyAndShophouses(ctx, viewLeft, viewRight, streetW, housesBottomY, lighting, timeSec, input.marketLocked ?? false);
 
     // Vỉa hè gạch bông + lòng đường + trụ đèn + thùng rác + xe đậu
     drawSidewalkAndRoadBase(
@@ -353,7 +445,7 @@ export class NeighborhoodCanvasRenderer {
     const cartFootY = this.logicalYToPixelY(53, virtualH);
     depthItems.push({
       sortY: cartFootY,
-      draw: () => drawBanhTrangCart(ctx, 0.24 * streetW, cartFootY, lighting, timeSec),
+      draw: () => drawBanhTrangCart(ctx, 0.24 * streetW, cartFootY, lighting, timeSec, input.stallStage ?? 1),
     });
 
     // Quán nước chú Ba (trung tâm x=64.5%, khớp collision x=57..72, y=31..52)
@@ -518,8 +610,14 @@ export class NeighborhoodCanvasRenderer {
       anchorY: toScreenY(input.player.y) - spriteCssHeight,
     });
 
-    // Nhãn 5 NPC (chỉ vẽ những NPC đang nằm trong hoặc gần khung nhìn hiện tại)
+    // Nhãn 5 NPC (trên điện thoại <= 600px chỉ hiện NPC ở gần để đỡ rối mắt)
+    const compactMobile = cssW <= 600;
     for (const npc of input.npcs) {
+      const isNpcNearby =
+        input.nearbyLocationId === npc.id ||
+        Math.hypot(input.player.x - npc.x, input.player.y - npc.y) <= npc.radius * 1.6;
+      if (compactMobile && !isNpcNearby) continue;
+
       const sx = toScreenX(npc.x);
       if (sx < -60 || sx > cssW + 60) continue;
       const sy = toScreenY(npc.y) - spriteCssHeight - boxH - 4;

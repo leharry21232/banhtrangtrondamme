@@ -1,6 +1,6 @@
 import { GameAudio } from './audio';
 import { ECONOMY_TUNING } from './economy';
-import { addProgress, getDecorationAttraction, getUnlockedSkills, getIngredientUnlockLevel, INITIAL_PLAYER_PROGRESS, resetWalletForNewGame, loadPlayerProgress, savePlayerProgress, xpRequiredForLevel, type PlayerProgress, type DecorationId, buyDecoration as purchaseDecoration, equipDecoration as applyDecoration, DIFFICULTY_SETTINGS, type GameDifficulty } from './progression';
+import { addProgress, buyStallUpgrade, getDecorationAttraction, getStallStageMeta, getToppingLockReason, getUnlockedSkills, isToppingUnlockedForPlayer, INITIAL_PLAYER_PROGRESS, resetWalletForNewGame, loadPlayerProgress, savePlayerProgress, xpRequiredForLevel, type PlayerProgress, type DecorationId, buyDecoration as purchaseDecoration, equipDecoration as applyDecoration, DIFFICULTY_SETTINGS, type GameDifficulty } from './progression';
 import { DayManager } from './dayManager';
 import { claimStoryMissionReward, getStoryMissionSnapshot, loadCompletedMissionIds, saveCompletedMissionIds } from './missions';
 import { createInitialRicePaper, createInitialRollPolygon, splitPolygonBySegment } from './geometry';
@@ -89,6 +89,7 @@ import type {
   ShopItemId,
   ShopUpgrades,
   SquadCrisisType,
+  StallStage,
   TarotDialogueTone,
   TarotState,
   TiktokQteState,
@@ -138,6 +139,8 @@ function freshDailyBuffs(): DailyBuffs {
     proteinBuff: false,
     landladySpeedBuff: false,
     karmaBuff: false,
+    drinkPatienceBuff: false,
+    drinkCalmHeatBuff: false,
   };
 }
 
@@ -780,17 +783,21 @@ export class GameEngine {
       this.lotterySeller.active ||
       this.rippedBag.active ||
       this.bocPhotTimer > 0 ||
-      this.sauceSplatterWipes > 0 ||
-      this.waitingCustomers.length === 0
+      this.sauceSplatterWipes > 0
     ) return false;
 
     const basicTypes: CustomerType[] = ['STUDENT', 'NINJA_LEAD', 'OFFICE', 'APP_SHIPPER'];
-    if (!basicTypes.includes(type) && !(type === 'GEN_Z' && this.playerProgress.level >= 3 && (this.upgrades.ledRgb || this.upgrades.cursedMenu))) {
+    const canGenZ = this.playerProgress.level >= 3 && (this.playerProgress.stallStage ?? 1) >= 2 && (this.upgrades.ledRgb || this.upgrades.cursedMenu);
+    if (!basicTypes.includes(type) && !(type === 'GEN_Z' && canGenZ)) {
       return false;
     }
 
-    // Replace the last queued customer rather than growing the queue or bypassing spawn pacing.
-    this.waitingCustomers[this.waitingCustomers.length - 1] = this.createWaitingCustomer(type);
+    if (this.waitingCustomers.length === 0) {
+      this.waitingCustomers.push(this.createWaitingCustomer(type));
+    } else {
+      // Replace the last queued customer rather than growing the queue or bypassing spawn pacing.
+      this.waitingCustomers[this.waitingCustomers.length - 1] = this.createWaitingCustomer(type);
+    }
     this.emitHud(true);
     return true;
   }
@@ -1176,7 +1183,8 @@ export class GameEngine {
   public buyIngredient(id: RawIngredientId, qty = 1): boolean {
     if (this.screen !== 'MORNING_PREP') return false;
     this.audio.unlock();
-    if (this.playerProgress.level < getIngredientUnlockLevel(id)) return false;
+    const stage: StallStage = this.playerProgress.stallStage ?? 1;
+    if (!isToppingUnlockedForPlayer(id, this.playerProgress.level, stage)) return false;
     const maxCap = this.getMaxStockPerItem();
     const room = Math.max(0, maxCap - this.inventory[id]);
     const price = this.marketPrices[id];
@@ -1212,8 +1220,9 @@ export class GameEngine {
     this.audio.unlock();
     const maxCap = this.getMaxStockPerItem();
     const targetPerItem = Math.min(maxCap, 8);
+    const stage: StallStage = this.playerProgress.stallStage ?? 1;
     const orderIds = (['banh_trang', 'tac', 'kho_bo', 'trung_cut', 'xoai', 'rau_ram', 'pho_mai', 'tran_chau', 'sau_rieng', 'nuoc_cot_dua'] as RawIngredientId[])
-      .filter((id) => this.playerProgress.level >= getIngredientUnlockLevel(id));
+      .filter((id) => isToppingUnlockedForPlayer(id, this.playerProgress.level, stage));
 
     let boughtAny = false;
     for (let round = 0; round < targetPerItem; round++) {
@@ -1275,7 +1284,13 @@ export class GameEngine {
       this.dayElapsedTime = 0;
     }
     this.endOfDayPending = false;
-    this.dailyBuffs = freshDailyBuffs();
+    const keepDrinkPatience = Boolean(this.dailyBuffs.drinkPatienceBuff);
+    const keepDrinkCalmHeat = Boolean(this.dailyBuffs.drinkCalmHeatBuff);
+    this.dailyBuffs = {
+      ...freshDailyBuffs(),
+      drinkPatienceBuff: keepDrinkPatience,
+      drinkCalmHeatBuff: keepDrinkCalmHeat,
+    };
     this.freeDodgesLeft = this.vehicleLevel >= 3 ? 1 : 0;
 
     // Shuffle 3 Special VIPs for this day
@@ -1988,7 +2003,8 @@ export class GameEngine {
       if (this.upgrades.ledRgb) return false;
       deduct();
       this.upgrades.ledRgb = true;
-      if (!this.waitingCustomers.some((c) => c.customerType === 'GEN_Z')) {
+      const waitingLimit = this.getWaitingLimit();
+      if (waitingLimit > 0 && !this.waitingCustomers.some((c) => c.customerType === 'GEN_Z')) {
         if (this.waitingCustomers.length > 0) {
           this.waitingCustomers[0] = this.createWaitingCustomer('GEN_Z');
         } else {
@@ -2000,9 +2016,12 @@ export class GameEngine {
       if (this.upgrades.cursedMenu) return false;
       deduct();
       this.upgrades.cursedMenu = true;
-      if (!this.waitingCustomers.some((c) => c.customerType === 'GEN_Z')) {
+      const waitingLimit = this.getWaitingLimit();
+      if (waitingLimit > 0 && !this.waitingCustomers.some((c) => c.customerType === 'GEN_Z')) {
         this.waitingCustomers.unshift(this.createWaitingCustomer('GEN_Z'));
-        if (this.waitingCustomers.length > 2) this.waitingCustomers.pop();
+        while (this.waitingCustomers.length > waitingLimit) {
+          this.waitingCustomers.pop();
+        }
       }
       this.spawnCallout(
         'Mở Khóa Hắc Ám Menu!',
@@ -2030,8 +2049,13 @@ export class GameEngine {
     return true;
   }
 
+  private getWaitingLimit(): number {
+    const stage = this.playerProgress.stallStage ?? 1;
+    return stage === 1 ? 0 : stage === 2 ? 1 : 3;
+  }
+
   private createWaitingCustomer(forceType?: CustomerType): WaitingCustomer {
-    const canSpawnGenZ = this.playerProgress.level >= 3;
+    const canSpawnGenZ = this.playerProgress.level >= 3 && (this.playerProgress.stallStage ?? 1) >= 2;
     const pool: CustomerType[] = canSpawnGenZ && this.upgrades.ledRgb
       ? ['STUDENT', 'NINJA_LEAD', 'GEN_Z', 'GEN_Z', 'OFFICE', 'APP_SHIPPER']
       : canSpawnGenZ && this.upgrades.cursedMenu
@@ -2066,8 +2090,12 @@ export class GameEngine {
   }
 
   private fillWaitingQueue(): void {
-    while (this.waitingCustomers.length < 2) {
+    const limit = this.getWaitingLimit();
+    while (this.waitingCustomers.length < limit) {
       this.waitingCustomers.push(this.createWaitingCustomer());
+    }
+    while (this.waitingCustomers.length > limit) {
+      this.waitingCustomers.pop();
     }
   }
 
@@ -2157,7 +2185,8 @@ export class GameEngine {
       this.inventory,
       this.upgrades.cursedMenu,
       nextWaiting?.shipperBrand,
-      this.dailyHexagram.element
+      this.dailyHexagram.element,
+      this.playerProgress.stallStage ?? 1
     );
     if (nextWaiting?.isAngry) {
       this.order.isAngry = true;
@@ -2166,9 +2195,10 @@ export class GameEngine {
       this.order.waitAge = nextWaiting.waitAge;
     }
     if (this.order.patienceDrainRate > 0) {
+      const drinkPatienceMult = this.dailyBuffs.drinkPatienceBuff ? 1.2 : 1;
       this.order.maxPatience = Math.max(
         6,
-        Number((this.order.maxPatience * this.dayManager.pacing.patienceRatio * DIFFICULTY_SETTINGS[this.playerProgress.difficulty].customerPatienceMultiplier * (getUnlockedSkills(this.playerProgress.level).some((skill) => skill.id === 'CUSTOMER_CARE') ? 1.05 : 1)).toFixed(1))
+        Number((this.order.maxPatience * this.dayManager.pacing.patienceRatio * DIFFICULTY_SETTINGS[this.playerProgress.difficulty].customerPatienceMultiplier * (getUnlockedSkills(this.playerProgress.level).some((skill) => skill.id === 'CUSTOMER_CARE') ? 1.05 : 1) * drinkPatienceMult).toFixed(1))
       );
       if (this.badRepOrdersLeft > 0) {
         this.badRepOrdersLeft -= 1;
@@ -2548,7 +2578,8 @@ export class GameEngine {
     const isMasterpiece = fr.hitsPerfect >= 5 && fr.missed <= 1;
     const order = this.order;
     const viralMult = this.viralOrdersLeft > 0 ? ECONOMY_TUNING.viralMultiplier : 1;
-    const tipMult = this.dailyBuffs.luckyCharm ? 1.1 : 1.0;
+    const helperStaffMult = getStallStageMeta(this.playerProgress.stallStage ?? 1).hasHelperStaff ? 1.1 : 1;
+    const tipMult = (this.dailyBuffs.luckyCharm ? 1.1 : 1.0) * helperStaffMult;
 
     if (isMasterpiece) {
       order.isMasterpiece = true;
@@ -2813,7 +2844,9 @@ export class GameEngine {
       'APP_SHIPPER',
       this.inventory,
       this.upgrades.cursedMenu,
-      shipper.shipperBrand
+      shipper.shipperBrand,
+      this.dailyHexagram.element,
+      this.playerProgress.stallStage ?? 1
     );
     this.dishType = this.order.dishType;
     this.prepStep = this.dishType === 'CUON' ? 'TOPPINGS' : 'CUTTING';
@@ -3076,7 +3109,11 @@ export class GameEngine {
       this.nextId,
       this.upgrades.ledRgb,
       'MUKBANGER',
-      this.inventory
+      this.inventory,
+      this.upgrades.cursedMenu,
+      undefined,
+      this.dailyHexagram.element,
+      this.playerProgress.stallStage ?? 1
     );
     this.dishType = 'TRON';
     this.prepStep = 'SHAKING';
@@ -4139,10 +4176,11 @@ export class GameEngine {
     const startY = r.y + r.h * 0.5;
     const def = TOPPING_MAP[id];
 
-    const unlockLevel = getIngredientUnlockLevel(id);
-    if (this.playerProgress.level < unlockLevel) {
+    const stage: StallStage = this.playerProgress.stallStage ?? 1;
+    const lockReason = getToppingLockReason(id, this.playerProgress.level, stage);
+    if (lockReason) {
       this.audio.playServeFail();
-      this.spawnCallout('Chưa Mở Khóa!', `Đạt cấp ${unlockLevel} để mở ${def.shortName}!`, startX, startY - 14, '#7C3AED');
+      this.spawnCallout('Chưa Mở Khóa!', `${lockReason} để mở ${def.shortName}!`, startX, startY - 14, '#7C3AED');
       return;
     }
     if (this.inventory[id] <= 0) {
@@ -4553,6 +4591,85 @@ export class GameEngine {
     this.emitHud(true);
   }
 
+  public buyStallStageUpgrade(targetStage: StallStage): boolean {
+    if (
+      this.screen !== 'TITLE_MENU' &&
+      this.screen !== 'MORNING_PREP' &&
+      this.screen !== 'PLAYING' &&
+      this.screen !== 'END_OF_DAY'
+    ) {
+      return false;
+    }
+    this.audio.unlock();
+    const result = buyStallUpgrade(this.playerProgress, targetStage, this.money);
+    if (!result) return false;
+    this.playerProgress = result.progress;
+    this.money = result.remainingMoney;
+    savePlayerProgress(this.playerProgress, typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (this.screen === 'PLAYING') {
+      this.fillWaitingQueue();
+    }
+    const meta = getStallStageMeta(targetStage);
+    this.audio.playRaidWin();
+    this.spawnCallout(
+      `🏪 LÊN ĐỜI ${meta.name.toUpperCase()}!`,
+      meta.unlockedToppingSummary,
+      this.width * 0.5,
+      this.height * 0.3,
+      '#10B981',
+    );
+    this.emitHud(true);
+    return true;
+  }
+
+  public buyDrinkBuff(kind: 'PATIENCE' | 'HEAT'): boolean {
+    if (this.screen !== 'MORNING_PREP') return false;
+    this.audio.unlock();
+    if (kind === 'PATIENCE') {
+      const cost = 12000;
+      if (this.dailyBuffs.drinkPatienceBuff || this.money < cost) return false;
+      this.money -= cost;
+      this.dayIngredientSpend += cost;
+      this.dailyBuffs.drinkPatienceBuff = true;
+    } else {
+      const cost = 15000;
+      if (this.dailyBuffs.drinkCalmHeatBuff || this.money < cost) return false;
+      this.money -= cost;
+      this.dayIngredientSpend += cost;
+      this.dailyBuffs.drinkCalmHeatBuff = true;
+    }
+    this.audio.playCashChing();
+    this.emitHud(true);
+    return true;
+  }
+
+  public grantQuestReward(moneyReward: number, xpReward: number, label?: string): void {
+    const safeMoney = Math.max(0, Math.floor(moneyReward));
+    const safeXp = Math.max(0, Math.floor(xpReward));
+    this.audio.unlock();
+    this.money += safeMoney;
+    if (this.screen === 'PLAYING') {
+      this.dayRevenue += safeMoney;
+    }
+    const prevLevel = this.playerProgress.level;
+    this.playerProgress = {
+      ...addProgress(this.playerProgress, safeXp, safeMoney, 0),
+      wallet: Math.max(0, Math.floor(this.money)),
+    };
+    savePlayerProgress(this.playerProgress, typeof window !== 'undefined' ? window.localStorage : undefined);
+    this.audio.playCashChing();
+    if (label) {
+      this.spawnCallout(
+        `+${safeMoney.toLocaleString('vi-VN')}đ · +${safeXp} XP`,
+        this.playerProgress.level > prevLevel ? `${label} (Lên Cấp ${this.playerProgress.level}!)` : label,
+        this.width * 0.5,
+        this.height * 0.28,
+        '#10B981',
+      );
+    }
+    this.emitHud(true);
+  }
+
   public claimCurrentStoryMission(): boolean {
     const result = claimStoryMissionReward(this.playerProgress, this.completedMissionIds);
     if (!result) return false;
@@ -4588,7 +4705,8 @@ export class GameEngine {
     if (!timedOut && c.givenChangeK === c.expectedChangeK) {
       const speedBonus = Math.round(Math.max(0, c.timeLeft) * 140);
       const reputationBonus = getUnlockedSkills(this.playerProgress.level).some((skill) => skill.id === 'STREET_REPUTATION') ? 1.05 : 1;
-      const finalPayout = Math.round(c.pendingMoney * reputationBonus);
+      const helperStaffBonus = getStallStageMeta(this.playerProgress.stallStage ?? 1).hasHelperStaff ? 1.1 : 1;
+      const finalPayout = Math.round(c.pendingMoney * reputationBonus * helperStaffBonus);
       this.money += finalPayout;
       this.dayRevenue += finalPayout;
       this.recordPlayerProgress(c.pendingScore, finalPayout);
@@ -4928,10 +5046,11 @@ export class GameEngine {
     // 3. The Yelling Scene: 70% chance -> 📢 Speech bubble + +25% Police Raid Heat Bar (100% -> Immediate Raid!)
     if (Math.random() < 0.7) {
       this.yellingTimer = 2.6;
-      this.policeHeat = Math.min(100, this.policeHeat + 25);
+      const heatGain = this.dailyBuffs.drinkCalmHeatBuff ? Math.round(25 * 0.7) : 25;
+      this.policeHeat = Math.min(100, this.policeHeat + heatGain);
       this.raidChanceBonus = Math.min(0.6, this.raidChanceBonus + 0.15);
       this.spawnCallout(
-        '📢 KHÁCH LA Ó OM SÒM! (+25% HEAT)',
+        `📢 KHÁCH LA Ó OM SÒM! (+${heatGain}% HEAT)`,
         `Tiếng ồn kéo Trật Tự tới! (Mức Heat: ${this.policeHeat}%)`,
         this.width * 0.68,
         this.height * 0.42,
@@ -6372,7 +6491,7 @@ export class GameEngine {
     const hasAngryCustomer = Boolean(this.order?.isAngry) || this.waitingCustomers.some((wc) => wc.isAngry);
     const upHash = `${this.upgrades.depToOng}-${this.upgrades.loaKeoKeo}-${this.upgrades.gheBatTu}-${this.upgrades.ledRgb}-${this.upgrades.cursedMenu}-${this.upgrades.diyMixer}`;
     const invHash = `${this.inventory.banh_trang}-${this.inventory.kho_bo}-${this.inventory.trung_cut}-${this.inventory.xoai}-${this.inventory.rau_ram}-${this.inventory.tac}`;
-    const buffHash = `${this.dailyBuffs.luckyCharm}-${this.dailyBuffs.proteinBuff}-${this.dailyBuffs.landladySpeedBuff}-${this.dailyBuffs.karmaBuff}-${this.freeDodgesLeft}-${this.vehicleLevel}`;
+    const buffHash = `${this.dailyBuffs.luckyCharm}-${this.dailyBuffs.proteinBuff}-${this.dailyBuffs.landladySpeedBuff}-${this.dailyBuffs.karmaBuff}-${Boolean(this.dailyBuffs.drinkPatienceBuff)}-${Boolean(this.dailyBuffs.drinkCalmHeatBuff)}-${this.freeDodgesLeft}-${this.vehicleLevel}-${this.playerProgress.stallStage ?? 1}`;
     const advHash = `${this.rippedBag.active}-${this.bossFight.active}-${hasAngryCustomer}-${this.landlady.sweeping}-${this.lotteryTicketsToday}-${this.spawnPenaltyPercentToday}-${this.nextDayOneStarCount}`;
     const featHash = `${this.flowPerfectCount}-${this.flowRhythm.active}-${this.guardGrab.phase}-${this.roomHunters.active}-${this.diyMalfunction.active}-${Math.ceil(this.diyMalfunction.timeLeft * 10)}-${this.diyMalfunction.selectedLeftColor}-${this.diyMalfunction.connected.length}-${this.loanDebt}-${this.thugsActive}-${this.loanModalOpen}-${this.baziReading.active}-${this.baziReading.acknowledged}-${this.tarot.active}-${this.tarot.stage}-${this.tarot.drawnCard?.id ?? ''}-${this.tarot.upgradedToCombo}`;
     const tycoonHash =
@@ -6385,7 +6504,8 @@ export class GameEngine {
     const dayBannerTenths = Math.ceil(this.dayBannerTimer * 10);
     const penaltyHash = `${this.policeHeat}-${this.ruinedBagBlocking}-${this.badRepOrdersLeft}-${Math.ceil(this.recordingPhoneTimer * 5)}-${Math.ceil(this.yellingTimer * 5)}-${this.sauceSplatterWipes}`;
     const npcHash = this.order ? `${this.order.id}-${this.npcInteracted}` : 'none';
-    const hash = `${npcHash}-${this.playerProgress.level}-${this.playerProgress.xp}-${this.playerProgress.ownedDecorations.length}-${this.playerProgress.equippedDecorations.join(',')}-${this.playerProgress.difficulty}|${this.screen}|${this.phase}|${this.dishType}|${this.prepStep}|${this.money}|${this.xu}|${this.score}|${this.ordersServed}|${this.redChairs}|${this.maxRedChairs}|${this.combo}|${raidSec}|${this.day}-${daySec}-${this.dayDuration}-${dayBannerTenths}|${this.audio.isMuted()}|${this.shopOpen}|${upHash}|${invHash}|${buffHash}|${advHash}|${featHash}|${tycoonHash}|${wuxiaHash}|${this.dailyHexagram.element}|${this.viralOrdersLeft}|${bpSec}|${this.rainEvent.active}|${this.tiktokQte.active}|${this.checkout.active}-${this.checkout.givenChangeK}-${chkTenths}-${this.checkout.selectedBills.length}-${this.checkout.discountAccepted}|${this.raidChanceBonus}|${penaltyHash}`;
+    const stallStage: StallStage = this.playerProgress.stallStage ?? 1;
+    const hash = `${npcHash}-${stallStage}-${this.playerProgress.level}-${this.playerProgress.xp}-${this.playerProgress.ownedDecorations.length}-${this.playerProgress.equippedDecorations.join(',')}-${this.playerProgress.difficulty}|${this.screen}|${this.phase}|${this.dishType}|${this.prepStep}|${this.money}|${this.xu}|${this.score}|${this.ordersServed}|${this.redChairs}|${this.maxRedChairs}|${this.combo}|${raidSec}|${this.day}-${daySec}-${this.dayDuration}-${dayBannerTenths}|${this.audio.isMuted()}|${this.shopOpen}|${upHash}|${invHash}|${buffHash}|${advHash}|${featHash}|${tycoonHash}|${wuxiaHash}|${this.dailyHexagram.element}|${this.viralOrdersLeft}|${bpSec}|${this.rainEvent.active}|${this.tiktokQte.active}|${this.checkout.active}-${this.checkout.givenChangeK}-${chkTenths}-${this.checkout.selectedBills.length}-${this.checkout.discountAccepted}|${this.raidChanceBonus}|${penaltyHash}`;
     if (!force && hash === this.lastHudHash) return;
     this.lastHudHash = hash;
 
@@ -6478,6 +6598,8 @@ export class GameEngine {
       newspaper: { ...this.newspaper, multipliers: { ...this.newspaper.multipliers } },
       dayPnl: { ...this.dayPnl },
       vehicleLevel: this.vehicleLevel,
+      stallStage,
+      hasHelperStaff: getStallStageMeta(stallStage).hasHelperStaff,
       dailyBuffs: { ...this.dailyBuffs },
       freeDodgesLeft: this.freeDodgesLeft,
       dailyHexagram: { ...this.dailyHexagram },
@@ -6559,6 +6681,7 @@ export class GameEngine {
       addedToppings: this.addedToppings,
       inventory: this.inventory,
       playerLevel: this.playerProgress.level,
+      stallStage: this.playerProgress.stallStage ?? 1,
       bowlIngredients: this.bowlIngredients,
       flyingToppings: this.flyingToppings,
       flyingCash: this.flyingCash,

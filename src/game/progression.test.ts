@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import {
   addProgress,
   buyDecoration,
+  buyStallUpgrade,
   DECORATIONS,
   DIFFICULTY_SETTINGS,
   equipDecoration,
   getDecorationAttraction,
+  getToppingLockReason,
   getUnlockedSkills,
   getIngredientUnlockLevel,
   INITIAL_PLAYER_PROGRESS,
+  isToppingUnlockedForPlayer,
   resetWalletForNewGame,
+  STALL_UPGRADES,
   type PlayerProgress,
   loadPlayerProgress,
   savePlayerProgress,
@@ -181,4 +185,58 @@ test('passive skills unlock at the configured player levels', () => {
   assert.deepEqual(getUnlockedSkills(3).map((skill) => skill.id), ['FAST_LEARNER']);
   assert.deepEqual(getUnlockedSkills(5).map((skill) => skill.id), ['FAST_LEARNER', 'CUSTOMER_CARE']);
   assert.deepEqual(getUnlockedSkills(8).map((skill) => skill.id), ['FAST_LEARNER', 'CUSTOMER_CARE', 'STREET_REPUTATION']);
+});
+
+test('stall upgrades follow sequential stages, level requirements, and capacity limits', () => {
+  assert.equal(STALL_UPGRADES.length, 3);
+  assert.deepEqual(
+    STALL_UPGRADES.map((s) => ({ stage: s.stage, concurrent: s.maxConcurrentCustomers, waiting: s.waitingLimit, staff: s.hasHelperStaff })),
+    [
+      { stage: 1, concurrent: 1, waiting: 0, staff: false },
+      { stage: 2, concurrent: 2, waiting: 1, staff: false },
+      { stage: 3, concurrent: 4, waiting: 3, staff: true },
+    ],
+  );
+
+  // Under-level cannot upgrade to stage 2
+  assert.equal(buyStallUpgrade({ ...INITIAL_PLAYER_PROGRESS, level: 2 }, 2, 500000), null);
+  // Cannot skip stage 2 straight to stage 3 even with level 10 & money
+  assert.equal(buyStallUpgrade({ ...INITIAL_PLAYER_PROGRESS, level: 10 }, 3, 999999), null);
+  // Insufficient funds at level 3
+  assert.equal(buyStallUpgrade({ ...INITIAL_PLAYER_PROGRESS, level: 3 }, 2, 149000), null);
+
+  const stage2 = buyStallUpgrade({ ...INITIAL_PLAYER_PROGRESS, level: 3 }, 2, 160000);
+  assert.ok(stage2);
+  assert.equal(stage2.progress.stallStage, 2);
+  assert.equal(stage2.remainingMoney, 10000);
+
+  const stage3 = buyStallUpgrade({ ...stage2.progress, level: 6 }, 3, 400000);
+  assert.ok(stage3);
+  assert.equal(stage3.progress.stallStage, 3);
+  assert.equal(stage3.remainingMoney, 20000);
+});
+
+test('toppings require both player level and stall stage to unlock', () => {
+  assert.equal(isToppingUnlockedForPlayer('kho_bo', 1, 1), true);
+  assert.equal(getToppingLockReason('kho_bo', 1, 1), null);
+
+  assert.equal(isToppingUnlockedForPlayer('pho_mai', 1, 1), false);
+  assert.equal(getToppingLockReason('pho_mai', 1, 1), 'Cần Cấp 2');
+  assert.equal(isToppingUnlockedForPlayer('pho_mai', 2, 1), false);
+  assert.equal(getToppingLockReason('pho_mai', 2, 1), 'Cần Xe Đẩy');
+  assert.equal(isToppingUnlockedForPlayer('pho_mai', 2, 2), true);
+
+  assert.equal(isToppingUnlockedForPlayer('sau_rieng', 5, 2), false);
+  assert.equal(getToppingLockReason('sau_rieng', 5, 2), 'Cần Quán');
+  assert.equal(isToppingUnlockedForPlayer('sau_rieng', 5, 3), true);
+});
+
+test('stallStage persists cleanly across storage round-trips', () => {
+  let saved = '';
+  savePlayerProgress(
+    { ...INITIAL_PLAYER_PROGRESS, level: 6, stallStage: 3 },
+    { setItem: (_k, v) => { saved = v; } },
+  );
+  const loaded = loadPlayerProgress({ getItem: () => saved });
+  assert.equal(loaded.stallStage, 3);
 });

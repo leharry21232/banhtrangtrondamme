@@ -56,8 +56,8 @@ test('landscape cooking layout retains wider workstation controls', () => {
 test('mobile order card sits below the reserved HUD and keeps a readable card height', () => {
   for (const [width, height] of [[280, 480], [320, 568], [360, 740], [375, 812], [390, 844], [414, 896]]) {
     const layout = computePrepLayout(width, height);
-    assert.ok(layout.bubbleRect.y >= 148, `order card starts below mobile HUD at ${width}x${height}`);
-    assert.ok(layout.bubbleRect.h >= 120, `order card retains readable height at ${width}x${height}`);
+    assert.ok(layout.bubbleRect.y >= layout.mobileHubBottom + 4, `order card starts below slim mobile HUD at ${width}x${height}`);
+    assert.ok(layout.bubbleRect.h >= 82, `order card retains readable height at ${width}x${height}`);
     assert.ok(layout.bubbleRect.x >= 0);
     assert.ok(layout.bubbleRect.x + layout.bubbleRect.w <= width);
     assert.ok(layout.bubbleRect.y + layout.bubbleRect.h < layout.counterY);
@@ -113,14 +113,14 @@ test('very short portrait phones keep two topping rows above the action buttons'
 
 test('mobile canvas starts below the Mobile Hub reservation on portrait and landscape', () => {
   const cases = [
-    [280, 480, 136], [320, 480, 136], [320, 568, 138], [360, 740, 138],
-    [375, 667, 146], [390, 844, 146], [568, 320, 74], [667, 375, 74],
-    [844, 390, 74], [932, 430, 74],
+    [280, 480, 80], [320, 480, 80], [320, 568, 80], [360, 640, 80],
+    [375, 667, 84], [390, 844, 84], [430, 932, 84],
+    [568, 320, 52], [667, 375, 52], [844, 390, 52], [932, 430, 52],
   ];
   for (const [width, height, expectedHubBase] of cases) {
     assert.equal(getMobileHubBaseHeight(width, height), expectedHubBase);
     const layout = computePrepLayout(width, height);
-    assert.equal(layout.mobileHubBottom, expectedHubBase + 12);
+    assert.equal(layout.mobileHubBottom, expectedHubBase + 10);
     assert.ok(layout.bubbleRect.y >= layout.mobileHubBottom + 4, `order card clears Mobile Hub at ${width}x${height}`);
   }
 });

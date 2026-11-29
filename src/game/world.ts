@@ -207,8 +207,8 @@ export const WORLD_WALKABLE_BOUNDS = {
 // Percent-based collision rectangles match the neighborhood SVG's viewBox.
 export const WORLD_COLLISION_RECTS = [
   { id: 'left_tree', x: 0, y: 34, width: 7, height: 15 },
-  { id: 'cart', x: 14, y: 32, width: 20, height: 22 },
-  { id: 'drink_stall', x: 57, y: 31, width: 15, height: 21 },
+  { id: 'cart', x: 14, y: 38.8, width: 20, height: 15.2 },
+  { id: 'drink_stall', x: 57, y: 38.8, width: 15, height: 13.2 },
   { id: 'right_tree', x: 86, y: 33, width: 7, height: 15 },
 ] as const;
 
@@ -519,4 +519,172 @@ export function getNeighborhoodQuestFollowUpDialogue(
   }
 
   return null;
+}
+
+export function getHubLocationDisplayName(id: WorldInteractable['id']): string {
+  switch (id) {
+    case 'cart':
+      return 'Sạp Bánh Tráng';
+    case 'grocery':
+      return 'Tạp Hóa Dì Ba – Xưởng Nâng Cấp';
+    case 'snack_shop':
+      return 'Ăn Vặt';
+    case 'drink_stall':
+      return 'Quán Nước Chú Ba';
+    case 'market_stall':
+      return 'Sạp Chợ';
+    default:
+      return WORLD_INTERACTABLES.find((loc) => loc.id === id)?.name ?? id;
+  }
+}
+
+export function getHubInteractActionLabel(id: WorldInteractable['id'], playerLevel = 1): string {
+  switch (id) {
+    case 'cart':
+      return 'Vào sạp';
+    case 'grocery':
+      return 'Mua nâng cấp';
+    case 'snack_shop':
+      return 'Mua nguyên liệu';
+    case 'drink_stall':
+      return 'Mua buff ngày';
+    case 'market_stall':
+      return playerLevel >= 8 ? 'Vào Sạp Chợ' : 'Mở ở Cấp 8';
+    case 'co_sau':
+      return 'Gặp Cô Sáu';
+    case 'co_nam':
+      return 'Gặp Cô Năm';
+    case 'shipper_ti':
+      return 'Gặp Tí';
+    case 'chu_bay':
+      return 'Gặp Chú Bảy';
+    case 'ba_tu':
+      return 'Gặp Bà Tư';
+  }
+}
+
+export interface VendorMapSpot {
+  id: 'VIA_HE_DAU_NGO' | 'CONG_TRUONG' | 'PHO_DI_BO' | 'CHO_DEM';
+  name: string;
+  unlockLevel: number;
+  implemented: boolean;
+  vendorLocationId: CityDistrictId;
+  rentPerDay: number;
+  trafficLabel: string;
+  description: string;
+}
+
+export const VENDOR_MAP_SPOTS: readonly VendorMapSpot[] = [
+  {
+    id: 'VIA_HE_DAU_NGO',
+    name: 'Vỉa hè đầu ngõ',
+    unlockLevel: 1,
+    implemented: true,
+    vendorLocationId: 'CONG_VIEN',
+    rentPerDay: 15000,
+    trafficLabel: 'Ổn định · Dễ làm quen',
+    description: 'Góc phố thân thuộc ngay đầu ngõ, chi phí chỗ thấp và khách hàng xóm dễ tính.',
+  },
+  {
+    id: 'CONG_TRUONG',
+    name: 'Cổng trường',
+    unlockLevel: 3,
+    implemented: false,
+    vendorLocationId: 'DAI_HOC',
+    rentPerDay: 22000,
+    trafficLabel: 'Đông học sinh · sinh viên',
+    description: 'Giờ tan trường khách tấp nập, chuộng bánh tráng trộn giá mềm và topping phô mai.',
+  },
+  {
+    id: 'PHO_DI_BO',
+    name: 'Phố đi bộ',
+    unlockLevel: 6,
+    implemented: false,
+    vendorLocationId: 'PHO_DI_BO',
+    rentPerDay: 35000,
+    trafficLabel: 'Rất đông buổi tối · Gen Z',
+    description: 'Nhộn nhịp về đêm, nhiều bạn trẻ và khách du lịch sẵn sàng trả giá cao.',
+  },
+  {
+    id: 'CHO_DEM',
+    name: 'Chợ đêm',
+    unlockLevel: 10,
+    implemented: false,
+    vendorLocationId: 'CHO_BEN_THANH',
+    rentPerDay: 45000,
+    trafficLabel: 'Đỉnh điểm · Đa dạng khách',
+    description: 'Khu ẩm thực đêm sầm uất nhất thành phố với dòng đơn liên tục.',
+  },
+] as const;
+
+export type NpcMiniQuestId = 'co_sau_opener' | 'co_nam_perfect' | 'ba_tu_savings';
+
+export interface NpcMiniQuestDefinition {
+  id: NpcMiniQuestId;
+  npcId: 'co_sau' | 'co_nam' | 'ba_tu';
+  npcName: string;
+  title: string;
+  description: string;
+  target: number;
+  unitLabel: string;
+  rewardMoney: number;
+  rewardXp: number;
+  offerDialogue: string;
+  completeDialogue: string;
+}
+
+export const NPC_MINI_QUESTS: readonly NpcMiniQuestDefinition[] = [
+  {
+    id: 'co_sau_opener',
+    npcId: 'co_sau',
+    npcName: 'Cô Sáu bán hoa',
+    title: 'Mở hàng suôn sẻ',
+    description: 'Phục vụ 3 vị khách tại sạp để lấy vía buôn may bán đắt cho cả xóm.',
+    target: 3,
+    unitLabel: 'đơn',
+    rewardMoney: 20000,
+    rewardXp: 35,
+    offerDialogue: 'Cô Sáu: “Sáng nay cô tặng con lộc đầu ngày nè! Con ráng bán đủ 3 đơn đầu tay rồi quay lại báo cô nghe tin vui nha!”',
+    completeDialogue: 'Cô Sáu: “Giỏi quá chừng! Khách khen xe con làm gọn gàng, cô gửi con chút tiền lộc mừng khai trương nghen!”',
+  },
+  {
+    id: 'co_nam_perfect',
+    npcId: 'co_nam',
+    npcName: 'Cô Năm hàng xóm',
+    title: 'Khéo tay hay làm',
+    description: 'Hoàn thành 3 đơn chuẩn vị (Perfect) không để khách phàn nàn.',
+    target: 3,
+    unitLabel: 'đơn chuẩn vị',
+    rewardMoney: 25000,
+    rewardXp: 45,
+    offerDialogue: 'Cô Năm: “Làm ăn lâu dài là ở cái tâm. Con làm được 3 phần bánh tráng chuẩn vị thì ghé cô, cô thưởng thêm vốn nhập hàng!”',
+    completeDialogue: 'Cô Năm: “Đúng là khéo tay! Nêm nếm vừa miệng vậy ai mà không nhớ, nhận phần thưởng của cô nè con!”',
+  },
+  {
+    id: 'ba_tu_savings',
+    npcId: 'ba_tu',
+    npcName: 'Bà Tư hàng xóm',
+    title: 'Tích tiểu thành đại',
+    description: 'Giữ vốn tiền mặt đạt 180.000đ để chuẩn bị nâng cấp sạp khang trang hơn.',
+    target: 180000,
+    unitLabel: 'đ',
+    rewardMoney: 30000,
+    rewardXp: 50,
+    offerDialogue: 'Bà Tư: “Buôn bán phải biết tích cóp. Khi nào trong tay con để dành được 180.000đ thì ghé bà, bà phụ thêm chút vốn lên xe mới!”',
+    completeDialogue: 'Bà Tư: “Khá lắm con! Biết giữ tiền vậy sớm muộn cũng lên được quán lớn. Bà lì xì thêm cho con nè!”',
+  },
+] as const;
+
+export function getNpcMiniQuestProgress(
+  quest: NpcMiniQuestDefinition,
+  stats: { ordersServed: number; perfectOrders: number; money: number },
+): number {
+  switch (quest.id) {
+    case 'co_sau_opener':
+      return Math.min(quest.target, Math.max(0, stats.ordersServed));
+    case 'co_nam_perfect':
+      return Math.min(quest.target, Math.max(0, stats.perfectOrders));
+    case 'ba_tu_savings':
+      return Math.min(quest.target, Math.max(0, Math.floor(stats.money)));
+  }
 }

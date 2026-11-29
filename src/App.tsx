@@ -3,12 +3,14 @@ import { Volume2, VolumeX, Pause, Play, RotateCcw, Home, Store, X, Check, Newspa
 import { GameEngine } from './game/engine';
 import { TesterPanel } from './TesterPanel';
 import { MobileGameHub } from './MobileGameHub';
+import { ShopModal } from './ShopModal';
 import { NeighborhoodMapView } from './game/neighborhood/NeighborhoodMapView';
 import { getLightingForDayPart } from './game/neighborhood/config';
+import { useInputCapabilities } from './game/useInputCapabilities';
 import { BASE_MARKET_PRICES, ELEMENT_META, RAW_INGREDIENTS } from './game/orders';
 import { DECORATIONS, getUnlockedSkills } from './game/progression';
-import { findNearbyWorldLocation, getNeighborhoodEvent, getNeighborhoodDialogue, isNeighborhoodDialogueLocationId, getVendorLocation, CURIOUS_CART_VISITOR_EVENT, getNeighborhoodHelpQuestAction, NEIGHBORHOOD_HELP_QUEST, getNeighborhoodParcelQuestAction, getNeighborhoodQuestFollowUpDialogue, NEIGHBORHOOD_PARCEL_QUEST, getWorldMovementDelta, moveWorldPlayer, type NeighborhoodHelpQuestStatus, type NeighborhoodParcelQuestStatus, type WorldInteractable } from './game/world';
-import type { BestRecord, CityDistrictId, CustomerType, GameHudSnapshot, RawIngredientId, ShopItemId, TarotCardId, TycoonPolicyId, VehicleLevel, WireColorId } from './game/types';
+import { findNearbyWorldLocation, getNeighborhoodEvent, getNeighborhoodDialogue, isNeighborhoodDialogueLocationId, getVendorLocation, CURIOUS_CART_VISITOR_EVENT, getNeighborhoodHelpQuestAction, NEIGHBORHOOD_HELP_QUEST, getNeighborhoodParcelQuestAction, getNeighborhoodQuestFollowUpDialogue, NEIGHBORHOOD_PARCEL_QUEST, NPC_MINI_QUESTS, getNpcMiniQuestProgress, VENDOR_MAP_SPOTS, getWorldMovementDelta, moveWorldPlayer, type NeighborhoodHelpQuestStatus, type NeighborhoodParcelQuestStatus, type NpcMiniQuestId, type WorldInteractable } from './game/world';
+import type { BestRecord, CityDistrictId, CustomerType, GameHudSnapshot, RawIngredientId, ShopItemId, StallStage, TarotCardId, TycoonPolicyId, VehicleLevel, WireColorId } from './game/types';
 import heroBgUrl from './assets/images/saigon_sidewalk_hero_1794649926456.jpg';
 
 const STORAGE_KEY = 'banh_trang_tron_sinh_ton_record_v1';
@@ -64,66 +66,6 @@ function BusinessDayInfo({ dark = false }: { dark?: boolean }) {
     </div>
   );
 }
-
-interface ShopItemMeta {
-  id: ShopItemId;
-  key: keyof GameHudSnapshot['upgrades'];
-  name: string;
-  cost: number;
-  desc: string;
-  accent: string;
-}
-
-const SHOP_ITEMS: ShopItemMeta[] = [
-  {
-    id: 'dep_to_ong',
-    key: 'depToOng',
-    name: 'Dép Tổ Ong Huyền Thoại',
-    cost: 500,
-    desc: 'Giảm 20% tốc độ chướng ngại vật khi đẩy xe né Trật Tự.',
-    accent: '#FEF3C7',
-  },
-  {
-    id: 'ghe_bat_tu',
-    key: 'gheBatTu',
-    name: 'Ghế Nhựa Bất Tử',
-    cost: 800,
-    desc: 'Tăng +1 Ghế Nhựa Đỏ (HP) và tặng Khiên đỡ đòn đầu mỗi pha chạy Trật Tự.',
-    accent: '#FFE4E6',
-  },
-  {
-    id: 'loa_keo_keo',
-    key: 'loaKeoKeo',
-    name: 'Loa Kẹo Kéo Siêu Thanh',
-    cost: 1000,
-    desc: 'Khách vào nhanh hơn 50%, nhưng cũng tăng 30% tỉ lệ bị Trật Tự chú ý.',
-    accent: '#DBEAFE',
-  },
-  {
-    id: 'led_rgb',
-    key: 'ledRgb',
-    name: 'Bảng Hiệu LED RGB',
-    cost: 1500,
-    desc: 'Mở khóa khách Gen Z (trả tiền gấp đôi với đơn Phô Mai + Trân Châu).',
-    accent: '#F3E8FF',
-  },
-  {
-    id: 'cursed_menu',
-    key: 'cursedMenu',
-    name: 'Nguyên Liệu Hắc Ám',
-    cost: 600,
-    desc: 'Mở khóa khách Gen Z và xu hướng món Hắc Ám. Khách trả gấp 3 (126k), nhưng 50% bị ngộ độc (-20% khách ngày hôm sau).',
-    accent: '#F5F3FF',
-  },
-  {
-    id: 'diy_mixer',
-    key: 'diyMixer',
-    name: 'Máy Trộn Tự Chế DIY',
-    cost: 900,
-    desc: 'Tự động trộn tốc độ x2! Có 15% tỉ lệ chập mạch bắn sa tế cần nối lại 3 dây màu.',
-    accent: '#E0F2FE',
-  },
-];
 
 const WIRE_META: Record<WireColorId, { label: string; bg: string; border: string; text: string }> = {
   RED: { label: 'Dây Đỏ (Lửa)', bg: '#EF4444', border: '#7F1D1D', text: '#FFFFFF' },
@@ -286,11 +228,15 @@ const INITIAL_HUD: GameHudSnapshot = {
     closedEarlyReason: '',
   },
   vehicleLevel: 1,
+  stallStage: 1,
+  hasHelperStaff: false,
   dailyBuffs: {
     luckyCharm: false,
     proteinBuff: false,
     landladySpeedBuff: false,
     karmaBuff: false,
+    drinkPatienceBuff: false,
+    drinkCalmHeatBuff: false,
   },
   freeDodgesLeft: 0,
   dailyHexagram: {
@@ -527,6 +473,12 @@ export default function App() {
     setWorldPlayer(position);
   };
   const [worldNotice, setWorldNotice] = useState('');
+  const [hubShopOpen, setHubShopOpen] = useState(false);
+  const [hubSnackShopOpen, setHubSnackShopOpen] = useState(false);
+  const [hubDrinkShopOpen, setHubDrinkShopOpen] = useState(false);
+  const [vendorMapNotice, setVendorMapNotice] = useState('');
+  const [claimedMiniQuestIds, setClaimedMiniQuestIds] = useState<NpcMiniQuestId[]>([]);
+  const { isTouchCapable } = useInputCapabilities();
   const [cartVisitorEventSeen, setCartVisitorEventSeen] = useState(false);
   const [neighborhoodVisitCounts, setNeighborhoodVisitCounts] = useState<Partial<Record<Exclude<WorldInteractable['id'], 'cart'>, number>>>({});
   const [neighborhoodHelpQuestStatus, setNeighborhoodHelpQuestStatus] = useState<NeighborhoodHelpQuestStatus>('AVAILABLE');
@@ -537,7 +489,7 @@ export default function App() {
     try { return localStorage.getItem('banhtrang_tutorial_v1') === 'done'; } catch { return false; }
   });
   const [selectedVendorSpot, setSelectedVendorSpot] = useState(() => {
-    try { return localStorage.getItem('banhtrang_vendor_spot_v1') || 'CHO_BEN_THANH'; } catch { return 'CHO_BEN_THANH'; }
+    try { return localStorage.getItem('banhtrang_vendor_spot_v1') || 'CONG_VIEN'; } catch { return 'CONG_VIEN'; }
   });
   const [bestRecord, setBestRecord] = useState<BestRecord>(() => loadBestRecord());
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -635,6 +587,19 @@ export default function App() {
         return;
       }
 
+      const modalOpen = hubShopOpen || hubSnackShopOpen || hubDrinkShopOpen;
+      if (modalOpen) {
+        if (key === 'escape') {
+          event.preventDefault();
+          setHubShopOpen(false);
+          setHubSnackShopOpen(false);
+          setHubDrinkShopOpen(false);
+        } else if (key === 'e' || directionKeys.has(key)) {
+          event.preventDefault();
+        }
+        return;
+      }
+
       if (key === 'escape' && worldPanel) {
         event.preventDefault();
         setWorldPanel(null);
@@ -675,7 +640,7 @@ export default function App() {
       window.removeEventListener('blur', clearMovement);
       worldKeyboardDirectionsRef.current.clear();
     };
-  }, [worldHubOpen, worldPanel, neighborhoodHelpQuestOfferOpen, neighborhoodParcelQuestOfferOpen, hud.playerLevel, hud.cityTycoon.totalStaff, hud.storyMission, neighborhoodHelpQuestStatus, neighborhoodParcelQuestStatus]);
+  }, [worldHubOpen, worldPanel, hubShopOpen, hubSnackShopOpen, hubDrinkShopOpen, neighborhoodHelpQuestOfferOpen, neighborhoodParcelQuestOfferOpen, hud.playerLevel, hud.completedOrdersLifetime, hud.perfectOrders, hud.money, hud.cityTycoon.totalStaff, hud.storyMission, neighborhoodHelpQuestStatus, neighborhoodParcelQuestStatus, claimedMiniQuestIds]);
 
   useEffect(() => {
     if (!worldHubOpen) return;
@@ -687,7 +652,14 @@ export default function App() {
     const tick = (timestamp: number) => {
       const elapsedSeconds = lastFrameTime === 0 ? 0 : Math.min((timestamp - lastFrameTime) / 1000, 0.05);
       lastFrameTime = timestamp;
-      const movementBlocked = Boolean(worldPanel || neighborhoodHelpQuestOfferOpen || neighborhoodParcelQuestOfferOpen);
+      const movementBlocked = Boolean(
+        worldPanel ||
+          hubShopOpen ||
+          hubSnackShopOpen ||
+          hubDrinkShopOpen ||
+          neighborhoodHelpQuestOfferOpen ||
+          neighborhoodParcelQuestOfferOpen,
+      );
 
       if (!movementBlocked && elapsedSeconds > 0) {
         const keys = worldKeyboardDirectionsRef.current;
@@ -721,7 +693,7 @@ export default function App() {
       window.cancelAnimationFrame(frameId);
       worldTouchDirectionsRef.current.clear();
     };
-  }, [worldHubOpen, worldPanel, neighborhoodHelpQuestOfferOpen, neighborhoodParcelQuestOfferOpen]);
+  }, [worldHubOpen, worldPanel, hubShopOpen, hubSnackShopOpen, hubDrinkShopOpen, neighborhoodHelpQuestOfferOpen, neighborhoodParcelQuestOfferOpen]);
 
   // Persist high scores cleanly whenever money or ordersServed increases
   useEffect(() => {
@@ -801,17 +773,48 @@ export default function App() {
   };
 
   function handleWorldLocationInteraction(location: WorldInteractable) {
-    if (!isNeighborhoodDialogueLocationId(location.id)) {
+    if (location.id === 'cart') {
       setWorldHubOpen(false);
       setWorldPanel(null);
       setWorldNotice('');
+      setHubShopOpen(false);
+      setHubSnackShopOpen(false);
+      setHubDrinkShopOpen(false);
+      return;
+    }
+
+    if (location.id === 'grocery') {
+      setWorldPanel(null);
+      setWorldNotice('');
+      setHubShopOpen(true);
+      return;
+    }
+
+    if (location.id === 'snack_shop') {
+      setWorldPanel(null);
+      setWorldNotice('');
+      setHubSnackShopOpen(true);
+      return;
+    }
+
+    if (location.id === 'drink_stall') {
+      setWorldPanel(null);
+      setWorldNotice('');
+      setHubDrinkShopOpen(true);
+      return;
+    }
+
+    if (location.id === 'market_stall' && hud.playerLevel < 8) {
+      setWorldNotice('🔒 Sạp Chợ mở khóa ở Cấp 8! Hãy phục vụ thêm khách tại sạp để lên cấp.');
+      setWorldPanel(null);
       return;
     }
 
     const dialogueLocationId = location.id as Exclude<WorldInteractable['id'], 'cart'>;
+    const prevVisitCount = neighborhoodVisitCounts[dialogueLocationId] ?? 0;
     setNeighborhoodVisitCounts((counts) => ({
       ...counts,
-      [dialogueLocationId]: (counts[dialogueLocationId] ?? 0) + 1,
+      [dialogueLocationId]: prevVisitCount + 1,
     }));
 
     const questAction = getNeighborhoodHelpQuestAction(location.id, neighborhoodHelpQuestStatus);
@@ -822,7 +825,8 @@ export default function App() {
       setWorldNotice(NEIGHBORHOOD_HELP_QUEST.reminderDialogue);
     } else if (questAction === 'DELIVER') {
       setNeighborhoodHelpQuestStatus('COMPLETED');
-      setWorldNotice(NEIGHBORHOOD_HELP_QUEST.completedDialogue);
+      engineRef.current?.grantQuestReward(15000, 30, NEIGHBORHOOD_HELP_QUEST.title);
+      setWorldNotice(`${NEIGHBORHOOD_HELP_QUEST.completedDialogue} (+15.000đ & +30 XP)`);
     } else {
       const parcelQuestAction = getNeighborhoodParcelQuestAction(location.id, neighborhoodParcelQuestStatus);
       if (parcelQuestAction === 'OFFER') {
@@ -832,8 +836,32 @@ export default function App() {
         setWorldNotice(NEIGHBORHOOD_PARCEL_QUEST.reminderDialogue);
       } else if (parcelQuestAction === 'DELIVER') {
         setNeighborhoodParcelQuestStatus('COMPLETED');
-        setWorldNotice(NEIGHBORHOOD_PARCEL_QUEST.completedDialogue);
+        engineRef.current?.grantQuestReward(15000, 30, NEIGHBORHOOD_PARCEL_QUEST.title);
+        setWorldNotice(`${NEIGHBORHOOD_PARCEL_QUEST.completedDialogue} (+15.000đ & +30 XP)`);
       } else {
+        const miniQuest = NPC_MINI_QUESTS.find((q) => q.npcId === location.id);
+        if (miniQuest && !claimedMiniQuestIds.includes(miniQuest.id)) {
+          const progress = getNpcMiniQuestProgress(miniQuest, {
+            ordersServed: hud.completedOrdersLifetime,
+            perfectOrders: hud.perfectOrders,
+            money: hud.money,
+          });
+          if (progress >= miniQuest.target) {
+            engineRef.current?.grantQuestReward(miniQuest.rewardMoney, miniQuest.rewardXp, miniQuest.title);
+            setClaimedMiniQuestIds((prev) => [...prev, miniQuest.id]);
+            setWorldNotice(
+              `${miniQuest.completeDialogue} (+${miniQuest.rewardMoney.toLocaleString('vi-VN')}đ & +${miniQuest.rewardXp} XP)`,
+            );
+            setWorldPanel(null);
+            return;
+          }
+          if (prevVisitCount === 0) {
+            setWorldNotice(miniQuest.offerDialogue);
+            setWorldPanel(null);
+            return;
+          }
+        }
+
         const followUpDialogue = getNeighborhoodQuestFollowUpDialogue(
           location.id,
           neighborhoodHelpQuestStatus,
@@ -916,10 +944,6 @@ export default function App() {
 
   const handleCloseShop = () => {
     engineRef.current?.setShopOpen(false);
-  };
-
-  const handleBuyItem = (id: ShopItemId) => {
-    engineRef.current?.buyShopItem(id);
   };
 
   return (
@@ -1259,43 +1283,157 @@ export default function App() {
                 <p className="text-xs text-slate-400">Bạn bắt đầu với 120.000đ vốn, một chiếc rổ nhựa và quyết tâm tự làm chủ.</p>
               </div>
               <div className="mt-6 flex flex-wrap justify-between gap-3">
-                <button type="button" onClick={() => { setOnboardingStep(null); setOnboardingIsNewGame(false); }} className="rounded-xl border-2 border-slate-500 px-5 py-3 font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">← Quay lại màn hình chính</button>
-                <button type="button" onClick={() => setOnboardingStep('MAP')} className="rounded-xl border-[3px] border-[#111318] bg-amber-400 px-6 py-3 font-extrabold text-slate-950 hover:bg-amber-300 cursor-pointer">Chọn nơi bắt đầu →</button>
+                <button type="button" onClick={() => { setOnboardingStep(null); setOnboardingIsNewGame(false); }} className="min-h-[44px] rounded-xl border-2 border-slate-500 px-5 py-3 font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">← Quay lại màn hình chính</button>
+                <button type="button" onClick={() => setOnboardingStep('MAP')} className="min-h-[44px] rounded-xl border-[3px] border-[#111318] bg-amber-400 px-6 py-3 font-extrabold text-slate-950 hover:bg-amber-300 cursor-pointer">Chọn nơi bắt đầu →</button>
               </div>
             </div>
           ) : (
-            <div className="w-full max-w-3xl rounded-2xl border-[3px] border-emerald-400 bg-[#171923] p-5 sm:p-7 shadow-2xl">
+            <div className="w-full max-w-3xl rounded-2xl border-[3px] border-emerald-400 bg-[#171923] p-4 sm:p-7 shadow-2xl my-auto">
               <div className="flex items-start justify-between gap-3">
-                <div><p className="text-xs font-extrabold tracking-widest text-emerald-300">BẢN ĐỒ SÀI GÒN</p><h2 className="mt-1 font-display text-2xl font-extrabold">Chọn chỗ dựng xe bán hàng</h2><p className="mt-1 text-xs text-slate-300">{(onboardingIsNewGame || hud.screen === 'TITLE_MENU') ? 'Chọn khu vực kinh doanh đầu tiên. Sau khi xác nhận, bạn sẽ vào khu phố ngay.' : 'Bạn chỉ có thể đổi địa điểm tại màn hình tổng kết cuối ngày. Xác nhận để áp dụng từ ngày tiếp theo.'}</p></div>
-                <button type="button" onClick={() => { const goStory = onboardingIsNewGame || hud.screen === 'TITLE_MENU'; setOnboardingStep(goStory ? 'STORY' : null); if (!goStory) setOnboardingIsNewGame(false); }} className="rounded-lg border border-slate-500 px-3 py-2 text-sm font-bold cursor-pointer">← Quay lại</button>
+                <div>
+                  <p className="text-xs font-extrabold tracking-widest text-emerald-300">BẢN ĐỒ ĐIỂM BÁN</p>
+                  <h2 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-white">Chọn chỗ dựng sạp bán hàng</h2>
+                  <p className="mt-1 text-sm sm:text-xs text-slate-300">
+                    {(onboardingIsNewGame || hud.screen === 'TITLE_MENU')
+                      ? 'Điểm bán mở dần theo cấp độ người bán. Xác nhận điểm hợp lệ để vào khu phố ngay.'
+                      : 'Chọn điểm bán đang mở khóa để áp dụng cho ca bán tiếp theo.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const goStory = onboardingIsNewGame || hud.screen === 'TITLE_MENU';
+                    setVendorMapNotice('');
+                    setOnboardingStep(goStory ? 'STORY' : null);
+                    if (!goStory) setOnboardingIsNewGame(false);
+                  }}
+                  className="min-h-[44px] shrink-0 rounded-lg border border-slate-500 px-3.5 py-2 text-sm font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                >
+                  ← Quay lại
+                </button>
               </div>
-              <div className="relative mt-5 h-56 overflow-hidden rounded-xl border-2 border-slate-500 bg-[linear-gradient(35deg,#1f493d_0%,#284c43_35%,#243b50_36%,#243b50_62%,#344a38_63%,#1f493d_100%)]">
-                <div className="absolute inset-0 opacity-30" style={{backgroundImage:'linear-gradient(90deg,transparent 48%,#cbd5e1 49%,#cbd5e1 51%,transparent 52%),linear-gradient(0deg,transparent 48%,#cbd5e1 49%,#cbd5e1 51%,transparent 52%)',backgroundSize:'90px 90px'}} />
-                <span className="absolute left-[8%] top-[12%] text-[10px] font-bold text-white">KÊNH NHIÊU LỘC</span><span className="absolute right-[8%] bottom-[10%] text-[10px] font-bold text-white">TRUNG TÂM SÀI GÒN</span>
-                {[
-                  {id:'CONG_VIEN',name:'Công viên 23/9',x:'18%',y:'62%',traffic:'Khách ổn định',rent:'15.000đ/ngày',risk:'Ít cạnh tranh'},
-                  {id:'DAI_HOC',name:'Khu đại học',x:'48%',y:'18%',traffic:'Đông sinh viên',rent:'20.000đ/ngày',risk:'Cạnh tranh vừa'},
-                  {id:'CHO_BEN_THANH',name:'Chợ Bến Thành',x:'75%',y:'38%',traffic:'Rất đông khách',rent:'30.000đ/ngày',risk:'Cạnh tranh cao'},
-                  {id:'NGA_TU',name:'Ngã tư Hàng Xanh',x:'80%',y:'75%',traffic:'Nhiều người đi đường',rent:'22.000đ/ngày',risk:'Rủi ro trật tự vừa'},
-                  {id:'PHO_DI_BO',name:'Phố đi bộ Nguyễn Huệ',x:'48%',y:'72%',traffic:'Khách đông buổi tối',rent:'35.000đ/ngày',risk:'Rủi ro cao'},
-                ].map((spot) => (
-                  <button key={spot.id} type="button" onClick={() => setSelectedVendorSpot(spot.id)} style={{left:spot.x,top:spot.y}} className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 px-2.5 py-1.5 text-[10px] font-extrabold shadow-lg cursor-pointer ${selectedVendorSpot===spot.id?'border-amber-300 bg-amber-400 text-slate-950 scale-110':'border-white bg-slate-900/90 text-white'}`} aria-pressed={selectedVendorSpot===spot.id}>📍 {spot.name}</button>
-                ))}
+
+              {vendorMapNotice && (
+                <div className="mt-3 rounded-xl border-2 border-amber-400 bg-amber-400/15 px-3.5 py-2.5 text-sm font-bold text-amber-200">
+                  {vendorMapNotice}
+                </div>
+              )}
+
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {VENDOR_MAP_SPOTS.map((spot) => {
+                  const locked = hud.playerLevel < spot.unlockLevel;
+                  const comingSoon = !locked && !spot.implemented;
+                  const selected = selectedVendorSpot === spot.vendorLocationId && spot.implemented && !locked;
+                  return (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      onClick={() => {
+                        if (locked) {
+                          setVendorMapNotice(`Cần đạt Cấp ${spot.unlockLevel} để mở khóa`);
+                          return;
+                        }
+                        if (!spot.implemented) {
+                          setVendorMapNotice(`${spot.name}: Sắp ra mắt! Hiện tại hãy chọn Vỉa hè đầu ngõ.`);
+                          return;
+                        }
+                        setVendorMapNotice('');
+                        setSelectedVendorSpot(spot.vendorLocationId);
+                      }}
+                      className={`flex min-h-[120px] flex-col justify-between gap-2 rounded-xl border-2 p-4 text-left transition-all cursor-pointer ${
+                        locked
+                          ? 'border-slate-700 bg-slate-900/60 opacity-60'
+                          : comingSoon
+                            ? 'border-slate-600 bg-slate-800/80'
+                            : selected
+                              ? 'border-amber-300 bg-emerald-950/80 ring-2 ring-amber-400/60'
+                              : 'border-slate-600 bg-slate-800/90 hover:border-emerald-400'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-display text-base sm:text-lg font-extrabold text-white">
+                            {locked ? '🔒 ' : '📍 '}
+                            {spot.name}
+                          </p>
+                          <p className="mt-0.5 text-xs font-semibold text-emerald-300">{spot.trafficLabel}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-extrabold ${
+                            locked
+                              ? 'bg-slate-700 text-slate-300'
+                              : comingSoon
+                                ? 'bg-amber-400/20 text-amber-300'
+                                : selected
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                          }`}
+                        >
+                          {locked
+                            ? `Cấp ${spot.unlockLevel}`
+                            : comingSoon
+                              ? 'Sắp ra mắt'
+                              : selected
+                                ? 'Đang chọn'
+                                : 'Đang mở'}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-slate-300">{spot.description}</p>
+                      <p className="font-mono-tabular text-xs font-bold text-amber-300">
+                        {locked
+                          ? `Cần đạt Cấp ${spot.unlockLevel} để mở khóa`
+                          : comingSoon
+                            ? 'Sắp ra mắt trong bản cập nhật tới'
+                            : `Tiền chỗ dự kiến: ${spot.rentPerDay.toLocaleString('vi-VN')}đ/ngày`}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
-              {(() => {
-                const spots = [
-                  {id:'CONG_VIEN',name:'Công viên 23/9',traffic:'Khách ổn định',rent:'15.000đ/ngày',risk:'Ít cạnh tranh'},
-                  {id:'DAI_HOC',name:'Khu đại học',traffic:'Đông sinh viên',rent:'20.000đ/ngày',risk:'Cạnh tranh vừa'},
-                  {id:'CHO_BEN_THANH',name:'Chợ Bến Thành',traffic:'Rất đông khách',rent:'30.000đ/ngày',risk:'Cạnh tranh cao'},
-                  {id:'NGA_TU',name:'Ngã tư Hàng Xanh',traffic:'Nhiều người đi đường',rent:'22.000đ/ngày',risk:'Rủi ro trật tự vừa'},
-                  {id:'PHO_DI_BO',name:'Phố đi bộ Nguyễn Huệ',traffic:'Khách đông buổi tối',rent:'35.000đ/ngày',risk:'Rủi ro cao'},
-                ];
-                const chosen = spots.find((spot) => spot.id === selectedVendorSpot) ?? spots[2];
-                return <div className="mt-4 rounded-xl border border-emerald-400/50 bg-emerald-400/10 p-4"><p className="font-extrabold text-emerald-200">{chosen.name}</p><p className="mt-1 text-xs text-slate-200">{chosen.traffic} · {chosen.risk}</p><p className="mt-1 text-sm font-bold text-amber-300">Chi phí chỗ dự kiến: {chosen.rent}</p></div>;
-              })()}
-              <div className="mt-5 flex flex-wrap justify-between gap-3">
-                <button type="button" onClick={() => { const goStory = onboardingIsNewGame || hud.screen === 'TITLE_MENU'; setOnboardingStep(goStory ? 'STORY' : null); if (!goStory) setOnboardingIsNewGame(false); }} className="rounded-xl border-2 border-slate-500 px-5 py-3 font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">← Quay lại</button>
-                <button type="button" onClick={() => { const location = getVendorLocation(selectedVendorSpot); try { localStorage.setItem('banhtrang_vendor_spot_v1', selectedVendorSpot); } catch {} if (onboardingIsNewGame || hud.screen === 'TITLE_MENU') { engineRef.current?.startNewGame(); setHasSavedGame(true); engineRef.current?.setVendorLocationRent(location.rentPerDay); updateWorldPlayerPosition({ x: 48, y: 45 }); setWorldNotice(''); setWorldPanel(null); setWorldHubOpen(true); } else { engineRef.current?.setVendorLocationRent(location.rentPerDay); } setOnboardingIsNewGame(false); setOnboardingStep(null); }} className="rounded-xl border-[3px] border-[#111318] bg-emerald-400 px-6 py-3 font-extrabold text-slate-950 hover:bg-emerald-300 cursor-pointer">{(onboardingIsNewGame || hud.screen === 'TITLE_MENU') ? 'Xác nhận địa điểm & vào chợ →' : 'Lưu địa điểm này'}</button>
+
+              <div className="mt-5 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const goStory = onboardingIsNewGame || hud.screen === 'TITLE_MENU';
+                    setVendorMapNotice('');
+                    setOnboardingStep(goStory ? 'STORY' : null);
+                    if (!goStory) setOnboardingIsNewGame(false);
+                  }}
+                  className="min-h-[48px] rounded-xl border-2 border-slate-500 px-5 py-3 font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  ← Quay lại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeSpot =
+                      VENDOR_MAP_SPOTS.find((s) => s.implemented && s.vendorLocationId === selectedVendorSpot) ??
+                      VENDOR_MAP_SPOTS[0];
+                    setSelectedVendorSpot(activeSpot.vendorLocationId);
+                    try {
+                      localStorage.setItem('banhtrang_vendor_spot_v1', activeSpot.vendorLocationId);
+                    } catch {}
+                    if (onboardingIsNewGame || hud.screen === 'TITLE_MENU') {
+                      engineRef.current?.startNewGame();
+                      setHasSavedGame(true);
+                      engineRef.current?.setVendorLocationRent(activeSpot.rentPerDay);
+                      updateWorldPlayerPosition({ x: 48, y: 45 });
+                      setWorldNotice('');
+                      setWorldPanel(null);
+                      setClaimedMiniQuestIds([]);
+                      setWorldHubOpen(true);
+                    } else {
+                      engineRef.current?.setVendorLocationRent(activeSpot.rentPerDay);
+                    }
+                    setVendorMapNotice('');
+                    setOnboardingIsNewGame(false);
+                    setOnboardingStep(null);
+                  }}
+                  className="min-h-[48px] rounded-xl border-[3px] border-[#111318] bg-emerald-400 px-6 py-3 font-extrabold text-slate-950 hover:bg-emerald-300 cursor-pointer"
+                >
+                  {(onboardingIsNewGame || hud.screen === 'TITLE_MENU') ? 'Xác nhận địa điểm & vào khu phố →' : 'Lưu địa điểm này'}
+                </button>
               </div>
             </div>
           )}
@@ -1303,57 +1441,232 @@ export default function App() {
       )}
 
       {worldHubOpen && (
-        <NeighborhoodMapView
-          hud={hud}
-          player={worldPlayer}
-          nearbyLocation={nearbyWorldLocation}
-          neighborhoodEvent={neighborhoodEvent}
-          lighting={worldLighting}
-          selectedVendorSpot={selectedVendorSpot}
-          worldPanel={worldPanel}
-          onChangePanel={setWorldPanel}
-          worldNotice={worldNotice}
-          onDismissNotice={() => setWorldNotice('')}
-          cartVisitorEventSeen={cartVisitorEventSeen}
-          onTriggerCuriousVisitor={() => {
-            setCartVisitorEventSeen(true);
-            setWorldNotice(CURIOUS_CART_VISITOR_EVENT.dialogue);
-            setWorldPanel(null);
-          }}
-          onInteract={handleWorldInteract}
-          onClaimStoryMission={() => engineRef.current?.claimCurrentStoryMission()}
-          onSetTouchDirections={setWorldTouchDirections}
-          getLivePlayerPosition={() => worldPlayerRef.current}
-          helpQuestStatus={neighborhoodHelpQuestStatus}
-          helpQuestOfferOpen={neighborhoodHelpQuestOfferOpen}
-          onAcceptHelpQuest={() => {
-            setNeighborhoodHelpQuestStatus('ACCEPTED');
-            setNeighborhoodHelpQuestOfferOpen(false);
-            setWorldNotice(NEIGHBORHOOD_HELP_QUEST.acceptedDialogue);
-          }}
-          onDeferHelpQuest={() => {
-            setNeighborhoodHelpQuestOfferOpen(false);
-            setWorldNotice('Chú Bảy: “Không sao, khi nào tiện thì con ghé giúp chú cũng được!”');
-          }}
-          onCloseHelpQuestOffer={() => setNeighborhoodHelpQuestOfferOpen(false)}
-          parcelQuestStatus={neighborhoodParcelQuestStatus}
-          parcelQuestOfferOpen={neighborhoodParcelQuestOfferOpen}
-          onAcceptParcelQuest={() => {
-            setNeighborhoodParcelQuestStatus('ACCEPTED');
-            setNeighborhoodParcelQuestOfferOpen(false);
-            setWorldNotice(NEIGHBORHOOD_PARCEL_QUEST.acceptedDialogue);
-          }}
-          onDeferParcelQuest={() => {
-            setNeighborhoodParcelQuestOfferOpen(false);
-            setWorldNotice('Tí: “Dạ không sao, khi nào tiện thì anh/chị ghé giúp em nha!”');
-          }}
-          onCloseParcelQuestOffer={() => setNeighborhoodParcelQuestOfferOpen(false)}
-        />
+        <>
+          <NeighborhoodMapView
+            hud={hud}
+            player={worldPlayer}
+            nearbyLocation={nearbyWorldLocation}
+            neighborhoodEvent={neighborhoodEvent}
+            lighting={worldLighting}
+            selectedVendorSpot={selectedVendorSpot}
+            worldPanel={worldPanel}
+            onChangePanel={setWorldPanel}
+            worldNotice={worldNotice}
+            onDismissNotice={() => setWorldNotice('')}
+            cartVisitorEventSeen={cartVisitorEventSeen}
+            onTriggerCuriousVisitor={() => {
+              setCartVisitorEventSeen(true);
+              setWorldNotice(CURIOUS_CART_VISITOR_EVENT.dialogue);
+              setWorldPanel(null);
+            }}
+            onInteract={handleWorldInteract}
+            onClaimStoryMission={() => engineRef.current?.claimCurrentStoryMission()}
+            onSetTouchDirections={setWorldTouchDirections}
+            getLivePlayerPosition={() => worldPlayerRef.current}
+            helpQuestStatus={neighborhoodHelpQuestStatus}
+            helpQuestOfferOpen={neighborhoodHelpQuestOfferOpen}
+            onAcceptHelpQuest={() => {
+              setNeighborhoodHelpQuestStatus('ACCEPTED');
+              setNeighborhoodHelpQuestOfferOpen(false);
+              setWorldNotice(NEIGHBORHOOD_HELP_QUEST.acceptedDialogue);
+            }}
+            onDeferHelpQuest={() => {
+              setNeighborhoodHelpQuestOfferOpen(false);
+              setWorldNotice('Chú Bảy: “Không sao, khi nào tiện thì con ghé giúp chú cũng được!”');
+            }}
+            onCloseHelpQuestOffer={() => setNeighborhoodHelpQuestOfferOpen(false)}
+            parcelQuestStatus={neighborhoodParcelQuestStatus}
+            parcelQuestOfferOpen={neighborhoodParcelQuestOfferOpen}
+            onAcceptParcelQuest={() => {
+              setNeighborhoodParcelQuestStatus('ACCEPTED');
+              setNeighborhoodParcelQuestOfferOpen(false);
+              setWorldNotice(NEIGHBORHOOD_PARCEL_QUEST.acceptedDialogue);
+            }}
+            onDeferParcelQuest={() => {
+              setNeighborhoodParcelQuestOfferOpen(false);
+              setWorldNotice('Tí: “Dạ không sao, khi nào tiện thì anh/chị ghé giúp em nha!”');
+            }}
+            onCloseParcelQuestOffer={() => setNeighborhoodParcelQuestOfferOpen(false)}
+            miniQuestClaimedIds={claimedMiniQuestIds}
+          />
+
+          {/* HUB MODAL: ĂN VẶT — NHẬP NGUYÊN LIỆU / TOPPING */}
+          {hubSnackShopOpen && (
+            <div
+              className="fixed inset-0 z-[92] flex items-end sm:items-center justify-center bg-[#111318]/80 sm:p-4 safe-inset-container"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Sạp Ăn Vặt — Nhập nguyên liệu"
+              onClick={() => setHubSnackShopOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[90dvh] w-full sm:max-w-3xl flex-col rounded-t-2xl sm:rounded-2xl border-t-[3px] sm:border-[3px] border-[#111318] bg-[#FFFDF5] text-[#111318] shadow-2xl overflow-hidden"
+              >
+                <div className="shrink-0 flex items-center justify-between gap-3 border-b-2 border-slate-200 bg-[#FEF3C7] px-4 py-3 sm:px-6">
+                  <div>
+                    <h2 className="font-display text-lg sm:text-xl font-extrabold">
+                      Ăn Vặt — Nhập Nguyên Liệu
+                    </h2>
+                    <p className="text-xs text-slate-700">
+                      Ví: <strong className="text-emerald-700">{hud.money.toLocaleString('vi-VN')}đ</strong> · Tối đa {hud.maxStockPerItem} phần/món
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.buyRecommendedStock()}
+                      className="min-h-[44px] rounded-xl border-2 border-[#111318] bg-[#F59E0B] hover:bg-[#FBBF24] px-3 py-2 text-xs font-extrabold text-[#111318] cursor-pointer"
+                    >
+                      Mua nhanh đủ bộ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHubSnackShopOpen(false)}
+                      aria-label="Đóng sạp ăn vặt"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#111318] bg-white hover:bg-slate-100 cursor-pointer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="allow-touch-scroll flex-1 overflow-y-auto p-4 sm:p-6">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {RAW_INGREDIENTS.map((ing) => {
+                      const stock = hud.inventory[ing.id] ?? 0;
+                      const price = hud.marketPrices[ing.id] ?? BASE_MARKET_PRICES[ing.id];
+                      const canBuy = hud.money >= price && stock < hud.maxStockPerItem;
+                      return (
+                        <div
+                          key={ing.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#111318] bg-white p-3"
+                        >
+                          <div>
+                            <p className="font-display text-sm font-extrabold text-[#111318]">{ing.name}</p>
+                            <p className={`font-mono-tabular text-xs font-bold ${hud.money < price ? 'text-rose-600' : 'text-emerald-700'}`}>
+                              {price.toLocaleString('vi-VN')}đ · Kho: {stock}/{hud.maxStockPerItem}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={stock <= 0}
+                              onClick={() => engineRef.current?.removeIngredient(ing.id)}
+                              className="min-h-[44px] min-w-[44px] rounded-lg border-2 border-[#111318] bg-slate-100 text-sm font-extrabold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              -1
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canBuy}
+                              onClick={() => engineRef.current?.buyIngredient(ing.id, 1)}
+                              className="min-h-[44px] min-w-[52px] rounded-lg border-2 border-[#111318] bg-[#10B981] px-3 text-xs font-extrabold text-white disabled:bg-slate-200 disabled:text-rose-600 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              +1
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* HUB MODAL: QUÁN NƯỚC CHÚ BA — BUFF HỖ TRỢ TRONG NGÀY */}
+          {hubDrinkShopOpen && (
+            <div
+              className="fixed inset-0 z-[92] flex items-end sm:items-center justify-center bg-[#111318]/80 sm:p-4 safe-inset-container"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quán Nước Chú Ba"
+              onClick={() => setHubDrinkShopOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[90dvh] w-full sm:max-w-xl flex-col rounded-t-2xl sm:rounded-2xl border-t-[3px] sm:border-[3px] border-[#111318] bg-[#FFFDF5] text-[#111318] shadow-2xl overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-3 border-b-2 border-slate-200 bg-[#DBEAFE] px-4 py-3 sm:px-6">
+                  <div>
+                    <h2 className="font-display text-lg sm:text-xl font-extrabold">
+                      Quán Nước Chú Ba — Buff Ngày {hud.day}
+                    </h2>
+                    <p className="text-xs text-slate-700">
+                      Ví: <strong className="text-emerald-700">{hud.money.toLocaleString('vi-VN')}đ</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHubDrinkShopOpen(false)}
+                    aria-label="Đóng quán nước"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#111318] bg-white hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+                <div className="allow-touch-scroll space-y-3 overflow-y-auto p-4 sm:p-6">
+                  <div className="rounded-xl border-2 border-[#111318] bg-white p-4 flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-base font-extrabold">Trà Tắc Giải Nhiệt</h3>
+                        <p className="mt-1 text-xs text-slate-700">Tăng +20% thời gian kiên nhẫn của khách trong cả ngày hôm nay.</p>
+                      </div>
+                      <span className={`font-mono-tabular text-xs font-extrabold ${!hud.dailyBuffs.drinkPatienceBuff && hud.money < 12000 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                        12.000đ
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={hud.dailyBuffs.drinkPatienceBuff || hud.money < 12000}
+                      onClick={() => engineRef.current?.buyDrinkBuff('PATIENCE')}
+                      className={`min-h-[44px] w-full rounded-xl border-2 border-[#111318] px-4 py-2 text-xs font-extrabold ${
+                        hud.dailyBuffs.drinkPatienceBuff
+                          ? 'bg-emerald-500 text-white'
+                          : hud.money >= 12000
+                            ? 'bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111318] cursor-pointer'
+                            : 'bg-rose-50 text-rose-600 border-rose-300 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.dailyBuffs.drinkPatienceBuff ? '✓ Đang có hiệu lực hôm nay' : hud.money >= 12000 ? 'Mua Trà Tắc (12.000đ)' : 'Thiếu tiền (12.000đ)'}
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl border-2 border-[#111318] bg-white p-4 flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-base font-extrabold">Sâm Mía Lau Hạ Nhiệt</h3>
+                        <p className="mt-1 text-xs text-slate-700">Giảm 30% tốc độ tăng Heat Trật Tự Đô Thị trong suốt ngày bán hàng.</p>
+                      </div>
+                      <span className={`font-mono-tabular text-xs font-extrabold ${!hud.dailyBuffs.drinkCalmHeatBuff && hud.money < 15000 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                        15.000đ
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={hud.dailyBuffs.drinkCalmHeatBuff || hud.money < 15000}
+                      onClick={() => engineRef.current?.buyDrinkBuff('HEAT')}
+                      className={`min-h-[44px] w-full rounded-xl border-2 border-[#111318] px-4 py-2 text-xs font-extrabold ${
+                        hud.dailyBuffs.drinkCalmHeatBuff
+                          ? 'bg-emerald-500 text-white'
+                          : hud.money >= 15000
+                            ? 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#111318] cursor-pointer'
+                            : 'bg-rose-50 text-rose-600 border-rose-300 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.dailyBuffs.drinkCalmHeatBuff ? '✓ Đang có hiệu lực hôm nay' : hud.money >= 15000 ? 'Mua Sâm Mía Lau (15.000đ)' : 'Thiếu tiền (15.000đ)'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* TITLE SCREEN */}
+      {/* TITLE SCREEN — Tự thích nghi: 1 cột trên điện thoại, 2 cột cân đối trên laptop */}
       {hud.screen === 'TITLE_MENU' && (
-        <div className="safe-inset-container absolute inset-0 z-20 flex items-center overflow-y-auto allow-touch-scroll bg-[#181920]">
+        <div className="safe-inset-container absolute inset-0 z-20 flex items-center justify-center overflow-y-auto allow-touch-scroll bg-[#181920]">
           {/* Illustrated Key-Art Backdrop with Zero-Broken-Image fallback */}
           {!heroImgFailed ? (
             <img
@@ -1361,227 +1674,232 @@ export default function App() {
               alt="Xe bánh tráng trộn vỉa hè Sài Gòn về đêm"
               referrerPolicy="no-referrer"
               onError={() => setHeroImgFailed(true)}
-              className="absolute inset-0 w-full h-full object-cover object-right"
+              className="fixed inset-0 w-full h-full object-cover object-right pointer-events-none"
             />
           ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-[#1E2230] via-[#2B2D38] to-[#422006]" />
+            <div className="fixed inset-0 bg-gradient-to-br from-[#1E2230] via-[#2B2D38] to-[#422006] pointer-events-none" />
           )}
 
-          {/* Measured left scrim for crisp readability over 35-40% negative space */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#111318]/95 via-[#111318]/80 to-[#111318]/15" />
+          {/* Measured left scrim for crisp readability */}
+          <div className="fixed inset-0 bg-gradient-to-r from-[#111318]/95 via-[#111318]/82 to-[#111318]/45 pointer-events-none" />
 
-          {/* Sound toggle in top right (Dynamic Island safe) */}
+          {/* Sound toggle in top right (Dynamic Island safe, >= 44x44px) */}
           <button
             type="button"
             onClick={handleToggleMute}
             aria-label={hud.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-            style={{ top: 'max(1.25rem, env(safe-area-inset-top, 0px))', right: 'max(1.25rem, env(safe-area-inset-right, 0px))' }}
-            className="absolute z-30 flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#181920]/90 hover:bg-[#272A36] border-2 border-[#111318] text-slate-100 text-xs font-semibold whitespace-nowrap cursor-pointer"
+            style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))', right: 'max(0.75rem, env(safe-area-inset-right, 0px))' }}
+            className="fixed z-30 flex min-h-[44px] min-w-[44px] items-center gap-2 px-3.5 py-2 rounded-xl bg-[#181920]/90 hover:bg-[#272A36] border-2 border-[#111318] text-slate-100 text-xs font-semibold whitespace-nowrap cursor-pointer shadow-lg"
           >
             {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span>{hud.muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
+            <span className="hidden sm:inline">{hud.muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
           </button>
 
-          {/* Left-aligned Title Lockup & Primary CTA */}
-          <div className="relative z-10 max-w-xl px-4 sm:px-8 md:px-14 my-auto flex flex-col items-start gap-5">
-            {/* Bespoke SVG Comic Title Lockup */}
-            <svg
-              viewBox="0 0 540 165"
-              className="w-full max-w-[500px] h-auto overflow-visible"
-              role="img"
-              aria-label="Bánh Tráng Trộn Sinh Tồn: Đam Mê và Trật Tự"
-            >
-              <g transform="rotate(-1.5 270 80)">
-                {/* Comic drop shadow */}
-                <text
-                  x="6"
-                  y="62"
-                  fill="#111318"
-                  fontFamily="Bricolage Grotesque, sans-serif"
-                  fontWeight="800"
-                  fontSize="52"
-                  letterSpacing="-1"
-                >
-                  BÁNH TRÁNG TRỘN
-                </text>
-                <text
-                  x="2"
-                  y="58"
-                  fill="#FBBF24"
-                  stroke="#111318"
-                  strokeWidth="6"
-                  paintOrder="stroke"
-                  fontFamily="Bricolage Grotesque, sans-serif"
-                  fontWeight="800"
-                  fontSize="52"
-                  letterSpacing="-1"
-                >
-                  BÁNH TRÁNG TRỘN
-                </text>
+          {/* Responsive 2-column Laptop Grid / 1-column Phone Stack */}
+          <div className="relative z-10 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-10 py-14 sm:py-8 my-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+            {/* Cột trái: Tiêu đề, mô tả & cụm nút vào game */}
+            <div className="lg:col-span-6 flex flex-col items-start gap-4 sm:gap-5">
+              <svg
+                viewBox="0 0 540 165"
+                className="w-full max-w-[460px] h-auto overflow-visible"
+                role="img"
+                aria-label="Bánh Tráng Trộn Sinh Tồn: Đam Mê và Trật Tự"
+              >
+                <g transform="rotate(-1.5 270 80)">
+                  <text
+                    x="6"
+                    y="62"
+                    fill="#111318"
+                    fontFamily="Bricolage Grotesque, sans-serif"
+                    fontWeight="800"
+                    fontSize="52"
+                    letterSpacing="-1"
+                  >
+                    BÁNH TRÁNG TRỘN
+                  </text>
+                  <text
+                    x="2"
+                    y="58"
+                    fill="#FBBF24"
+                    stroke="#111318"
+                    strokeWidth="6"
+                    paintOrder="stroke"
+                    fontFamily="Bricolage Grotesque, sans-serif"
+                    fontWeight="800"
+                    fontSize="52"
+                    letterSpacing="-1"
+                  >
+                    BÁNH TRÁNG TRỘN
+                  </text>
 
-                <text
-                  x="6"
-                  y="118"
-                  fill="#111318"
-                  fontFamily="Bricolage Grotesque, sans-serif"
-                  fontWeight="800"
-                  fontSize="46"
-                  letterSpacing="-0.5"
-                >
-                  SINH TỒN
-                </text>
-                <text
-                  x="2"
-                  y="114"
-                  fill="#FFFFFF"
-                  stroke="#111318"
-                  strokeWidth="6"
-                  paintOrder="stroke"
-                  fontFamily="Bricolage Grotesque, sans-serif"
-                  fontWeight="800"
-                  fontSize="46"
-                  letterSpacing="-0.5"
-                >
-                  SINH TỒN
-                </text>
+                  <text
+                    x="6"
+                    y="118"
+                    fill="#111318"
+                    fontFamily="Bricolage Grotesque, sans-serif"
+                    fontWeight="800"
+                    fontSize="46"
+                    letterSpacing="-0.5"
+                  >
+                    SINH TỒN
+                  </text>
+                  <text
+                    x="2"
+                    y="114"
+                    fill="#FFFFFF"
+                    stroke="#111318"
+                    strokeWidth="6"
+                    paintOrder="stroke"
+                    fontFamily="Bricolage Grotesque, sans-serif"
+                    fontWeight="800"
+                    fontSize="46"
+                    letterSpacing="-0.5"
+                  >
+                    SINH TỒN
+                  </text>
 
-                {/* Accent ribbon bar for subtitle */}
-                <rect x="2" y="132" width="320" height="30" rx="6" fill="#E11D48" stroke="#111318" strokeWidth="3" />
-                <text
-                  x="162"
-                  y="152"
-                  textAnchor="middle"
-                  fill="#FFFFFF"
-                  fontFamily="Bricolage Grotesque, sans-serif"
-                  fontWeight="800"
-                  fontSize="16"
-                  letterSpacing="1"
-                >
-                  ĐAM MÊ &amp; TRẬT TỰ
-                </text>
-              </g>
-            </svg>
+                  <rect x="2" y="132" width="320" height="30" rx="6" fill="#E11D48" stroke="#111318" strokeWidth="3" />
+                  <text
+                    x="162"
+                    y="152"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontFamily="Bricolage Grotesque, sans-serif"
+                    fontWeight="800"
+                    fontSize="16"
+                    letterSpacing="1"
+                  >
+                    ĐAM MÊ &amp; TRẬT TỰ
+                  </text>
+                </g>
+              </svg>
 
-            <p className="text-base text-slate-200 leading-relaxed max-w-md text-balance">
-              Cắt bánh tráng chuẩn từng khúc, chiều lòng Ninja Lead &amp; Gen Z với combo dị, và đẩy xe chạy hết tốc lực mỗi khi còi Trật Tự vang lên.
-            </p>
+              <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-lg text-balance">
+                Cắt bánh tráng chuẩn từng khúc, chiều lòng Ninja Lead &amp; Gen Z với combo dị, và đẩy xe chạy hết tốc lực mỗi khi còi Trật Tự vang lên.
+              </p>
 
-            <div className="w-full max-w-lg rounded-xl border-2 border-[#F59E0B] bg-[#181920]/95 p-3 text-slate-100">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold text-amber-300">HỒ SƠ NGƯỜI BÁN</p>
-                  <p className="font-display text-xl font-extrabold">Cấp {hud.playerLevel}</p>
-                </div>
-                <div className="text-right text-xs">
-                  <p>{hud.playerXp.toLocaleString('vi-VN')} / {hud.playerXpToNext.toLocaleString('vi-VN')} XP</p>
-                  <p className="text-amber-200">⭐ Thu hút: +{hud.decorationAttraction}</p>
-                </div>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-700">
-                <div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${Math.min(100, hud.playerXp / Math.max(1, hud.playerXpToNext) * 100)}%` }} />
-              </div>
-              <div className="mt-2 grid grid-cols-3 gap-2 text-[10px] text-slate-300">
-                <span>Đơn hoàn thành: {hud.completedOrdersLifetime}</span>
-                <span className="text-center">Tổng thu: {hud.lifetimeEarnings.toLocaleString('vi-VN')}đ</span>
-                <span className="text-right font-bold text-emerald-300">Ví: {hud.money.toLocaleString('vi-VN')}đ</span>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold">Độ khó:</span>
-                {(['EASY', 'NORMAL', 'HARD'] as const).map((difficulty) => (
-                  <button key={difficulty} type="button" onClick={() => engineRef.current?.setGameDifficulty(difficulty)}
-                    className={`rounded-lg border border-slate-500 px-2.5 py-1 text-xs font-bold ${hud.difficulty === difficulty ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>
-                    {difficulty === 'EASY' ? 'Thư thả' : difficulty === 'NORMAL' ? 'Vỉa hè Sài Gòn' : 'Căng thẳng'}
+              {/* Primary CTA */}
+              <div className="w-full flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                {hasSavedGame && (
+                  <button
+                    type="button"
+                    onClick={handleContinue}
+                    className="min-h-[48px] px-6 py-3 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-base sm:text-lg border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Tiếp Tục Hành Trình
                   </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="w-full max-w-lg rounded-xl border-2 border-[#F59E0B] bg-[#181920]/95 p-3 text-slate-100">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-extrabold tracking-wide text-amber-300">📖 NHẬT KÝ VỈA HÈ · {hud.storyMission.chapter}</p>
-                <span className="rounded-full bg-amber-400/15 px-2 py-1 text-[10px] font-bold text-amber-200">{hud.storyMission.allCompleted ? 'Đã hoàn thành' : hud.storyMission.completed ? 'Hoàn thành' : 'Đang thực hiện'}</span>
-              </div>
-              <p className="mt-2 font-display text-lg font-extrabold">{hud.storyMission.title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-300">{hud.storyMission.description}</p>
-              <div className="mt-2 rounded-lg border border-slate-700 bg-slate-800/80 p-2">
-                <p className="text-[10px] font-bold text-amber-200">💬 {hud.storyMission.npcName}</p>
-                <p className="mt-1 text-xs italic text-slate-200">“{hud.storyMission.storyText}”</p>
-              </div>
-              <div className="mt-3 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-slate-300">Tiến độ: {hud.storyMission.progress.toLocaleString('vi-VN')} / {hud.storyMission.target.toLocaleString('vi-VN')}</span>
-                <span className="font-bold text-emerald-300">Thưởng: {hud.storyMission.reward.toLocaleString('vi-VN')}đ</span>
-              </div>
-              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-700">
-                <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${Math.min(100, hud.storyMission.progress / Math.max(1, hud.storyMission.target) * 100)}%` }} />
-              </div>
-              {hud.storyMission.completed && !hud.storyMission.allCompleted && (
-                <button type="button" onClick={() => engineRef.current?.claimCurrentStoryMission()} className="mt-3 w-full rounded-lg bg-emerald-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400">Nhận thưởng nhiệm vụ</button>
-              )}
-            </div>
-
-            {/* Customizable Play Duration Selector */}
-            <div className="w-full max-w-lg">
-              <BusinessDayInfo dark />
-            </div>
-
-            {/* Primary CTA */}
-            <div className="flex flex-wrap items-center gap-3">
-              {hasSavedGame && (
+                )}
                 <button
                   type="button"
-                  onClick={handleContinue}
-                  className="px-6 py-3.5 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-lg border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={handleStart}
+                  className="min-h-[48px] px-7 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111318] font-display font-extrabold text-base sm:text-lg border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Tiếp Tục Hành Trình
+                  {isTouchCapable ? 'Chơi Mới' : 'Chơi Mới (Enter)'}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={handleStart}
-                className="px-7 py-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111318] font-display font-extrabold text-lg border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Chơi Mới (Enter)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasSavedGame) {
-                    setNewGameConfirmTarget('MAP');
-                    return;
-                  }
-                  beginNewGameOnboarding('MAP');
-                }}
-                className="flex items-center gap-2 px-5 py-3.5 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-base border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <MapIcon className="w-5 h-5" />
-                <span>Bản Đồ Điểm Bán</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasSavedGame) {
+                      setNewGameConfirmTarget('MAP');
+                      return;
+                    }
+                    beginNewGameOnboarding('MAP');
+                  }}
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-base border-[3px] border-[#111318] comic-shadow transition-transform hover:-translate-y-0.5 active:translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MapIcon className="w-5 h-5" />
+                  <span>Bản Đồ Điểm Bán</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-1 text-sm sm:text-xs text-slate-300">
+                <p className="font-medium text-slate-200">
+                  Kéo cắt bánh · Bỏ topping · Vuốt hoặc cuộn để cuốn · Né trật tự · Esc Tạm dừng
+                </p>
+                {(bestRecord.bestMoney > 0 || bestRecord.bestOrders > 0) && (
+                  <p className="font-mono-tabular text-amber-300 font-bold">
+                    Kỷ lục vỉa hè: {bestRecord.bestMoney.toLocaleString('vi-VN')}đ · Nhiều nhất {bestRecord.bestOrders} hộp
+                  </p>
+                )}
+              </div>
             </div>
 
-            {/* Single flat control-hint line + personal best */}
-            <div className="flex flex-col gap-2 pt-2 text-xs text-slate-300">
-              <p className="font-medium text-slate-200">
-                Kéo cắt bánh · Bỏ topping · Cuộn màn hình để cuốn · A/D hoặc ←/→ né trật tự · Esc Tạm dừng
-              </p>
-              {(bestRecord.bestMoney > 0 || bestRecord.bestOrders > 0) && (
-                <p className="font-mono-tabular text-amber-300">
-                  Kỷ lục vỉa hè: {bestRecord.bestMoney.toLocaleString('vi-VN')}đ · Nhiều nhất {bestRecord.bestOrders} hộp
-                </p>
-              )}
+            {/* Cột phải: Hồ sơ người bán, Nhật ký vỉa hè & Thời lượng ca bán */}
+            <div className="lg:col-span-6 flex flex-col gap-3.5">
+              <div className="w-full rounded-xl border-2 border-[#F59E0B] bg-[#181920]/95 p-3.5 text-slate-100 shadow-xl">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-amber-300">HỒ SƠ NGƯỜI BÁN</p>
+                    <p className="font-display text-xl font-extrabold">Cấp {hud.playerLevel}</p>
+                  </div>
+                  <div className="text-right text-xs">
+                    <p className="font-mono-tabular">{hud.playerXp.toLocaleString('vi-VN')} / {hud.playerXpToNext.toLocaleString('vi-VN')} XP</p>
+                    <p className="text-amber-200 font-semibold">⭐ Thu hút: +{hud.decorationAttraction}</p>
+                  </div>
+                </div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-700">
+                  <div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${Math.min(100, hud.playerXp / Math.max(1, hud.playerXpToNext) * 100)}%` }} />
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs text-slate-300">
+                  <span>Đơn: <b className="text-white">{hud.completedOrdersLifetime}</b></span>
+                  <span className="text-center">Thu: <b className="text-white">{hud.lifetimeEarnings.toLocaleString('vi-VN')}đ</b></span>
+                  <span className="text-right font-bold text-emerald-300">Ví: {hud.money.toLocaleString('vi-VN')}đ</span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold">Độ khó:</span>
+                  {(['EASY', 'NORMAL', 'HARD'] as const).map((difficulty) => (
+                    <button
+                      key={difficulty}
+                      type="button"
+                      onClick={() => engineRef.current?.setGameDifficulty(difficulty)}
+                      className={`min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-500 px-3 py-1.5 text-xs font-bold cursor-pointer ${hud.difficulty === difficulty ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
+                    >
+                      {difficulty === 'EASY' ? 'Thư thả' : difficulty === 'NORMAL' ? 'Vỉa hè Sài Gòn' : 'Căng thẳng'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="w-full rounded-xl border-2 border-[#F59E0B] bg-[#181920]/95 p-3.5 text-slate-100 shadow-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold tracking-wide text-amber-300">📖 NHẬT KÝ VỈA HÈ · {hud.storyMission.chapter}</p>
+                  <span className="rounded-full bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">{hud.storyMission.allCompleted ? 'Đã hoàn thành' : hud.storyMission.completed ? 'Hoàn thành' : 'Đang thực hiện'}</span>
+                </div>
+                <p className="mt-1.5 font-display text-lg font-extrabold">{hud.storyMission.title}</p>
+                <p className="mt-1 text-sm sm:text-xs leading-relaxed text-slate-300">{hud.storyMission.description}</p>
+                <div className="mt-2 rounded-lg border border-slate-700 bg-slate-800/80 p-2.5">
+                  <p className="text-xs font-bold text-amber-200">💬 {hud.storyMission.npcName}</p>
+                  <p className="mt-1 text-sm sm:text-xs italic text-slate-200">“{hud.storyMission.storyText}”</p>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-300">Tiến độ: {hud.storyMission.progress.toLocaleString('vi-VN')} / {hud.storyMission.target.toLocaleString('vi-VN')}</span>
+                  <span className="font-bold text-emerald-300">Thưởng: {hud.storyMission.reward.toLocaleString('vi-VN')}đ</span>
+                </div>
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-700">
+                  <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${Math.min(100, hud.storyMission.progress / Math.max(1, hud.storyMission.target) * 100)}%` }} />
+                </div>
+                {hud.storyMission.completed && !hud.storyMission.allCompleted && (
+                  <button type="button" onClick={() => engineRef.current?.claimCurrentStoryMission()} className="mt-3 min-h-[44px] w-full rounded-lg bg-emerald-500 px-3 py-2 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 cursor-pointer">Nhận thưởng nhiệm vụ</button>
+                )}
+              </div>
+
+              <div className="w-full">
+                <BusinessDayInfo dark />
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {!tutorialDismissed && hud.screen === 'PLAYING' && hud.day === 1 && hud.ordersServed < 3 && (
-        <div className="pointer-events-auto absolute left-1/2 top-20 z-20 w-[min(92%,680px)] -translate-x-1/2 rounded-xl border-2 border-sky-300 bg-[#102b3c]/95 px-4 py-3 text-white shadow-[3px_3px_0_#111318]">
+        <div className="pointer-events-auto absolute left-1/2 top-24 sm:top-20 z-20 w-[min(94%,680px)] -translate-x-1/2 rounded-xl border-2 border-sky-300 bg-[#102b3c]/95 px-4 py-3 text-white shadow-[3px_3px_0_#111318]">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[10px] font-black tracking-widest text-sky-200">HƯỚNG DẪN NGƯỜI MỚI · BƯỚC 3/3</p>
               <p className="mt-1 text-sm font-extrabold">{hud.ordersServed === 0 ? 'Phục vụ vị khách đầu tiên' : 'Bạn đang làm rất tốt!'}</p>
               <p className="mt-1 text-xs leading-relaxed text-slate-200">{hud.ordersServed === 0 ? 'Quan sát bong bóng yêu cầu của khách, chuẩn bị đúng bánh tráng và topping, sau đó hoàn tất thanh toán. Không cần vội — sự kiện ngẫu nhiên đang được tạm hoãn trong 3 đơn đầu.' : 'Đã hoàn thành ' + hud.ordersServed + '/3 đơn đầu tiên. Cứ tập trung làm đúng yêu cầu và thanh toán; các sự kiện sẽ mở lại sau đơn thứ ba.'}</p>
             </div>
-            <button type="button" onClick={() => { setTutorialDismissed(true); engineRef.current?.dismissTutorial(); try { localStorage.setItem('banhtrang_tutorial_v1','done'); } catch {} }} className="shrink-0 rounded-lg border border-slate-400 px-2 py-1 text-[10px] font-bold">Ẩn</button>
+            <button type="button" onClick={() => { setTutorialDismissed(true); engineRef.current?.dismissTutorial(); try { localStorage.setItem('banhtrang_tutorial_v1','done'); } catch {} }} className="min-h-[44px] min-w-[44px] shrink-0 rounded-lg border border-slate-400 px-3 py-1 text-xs font-bold cursor-pointer">Ẩn</button>
           </div>
         </div>
       )}
@@ -2603,7 +2921,7 @@ export default function App() {
       })()}
 
       {hud.screen === 'PLAYING' && hud.phase === 'COOKING' && hud.npcEncounter && npcEncounterKey !== dismissedNpcEncounterKey && !hud.checkout.active && !hud.shopOpen && (
-        <div className="pointer-events-auto absolute left-3 top-20 z-20 w-[min(92vw,340px)] rounded-2xl border-[3px] border-[#111318] bg-[#FFFDF5]/95 p-3 text-[#111318] comic-shadow">
+        <div className="pointer-events-auto absolute left-3 top-24 sm:top-20 z-20 w-[min(92vw,340px)] rounded-2xl border-[3px] border-[#111318] bg-[#FFFDF5]/95 p-3 text-[#111318] comic-shadow">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-extrabold tracking-wide text-amber-700">🤝 GẶP GỠ NHÂN VẬT</span>
             <div className="flex items-center gap-2">
@@ -2613,21 +2931,21 @@ export default function App() {
                 onClick={() => setDismissedNpcEncounterKey(npcEncounterKey)}
                 aria-label="Đóng bảng gặp gỡ nhân vật"
                 title="Đóng"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[#111318] bg-rose-100 text-[#111318] transition-colors hover:bg-rose-200 active:scale-95"
+                className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#111318] bg-rose-100 text-[#111318] transition-colors hover:bg-rose-200 active:scale-95"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
           <p className="mt-1 font-display text-base font-extrabold">{hud.npcEncounter.name}</p>
-          <p className="mt-1 text-xs font-semibold text-slate-700">“{hud.npcEncounter.dialogue}”</p>
+          <p className="mt-1 text-sm sm:text-xs font-semibold text-slate-700">“{hud.npcEncounter.dialogue}”</p>
           {!hud.npcEncounter.interacted ? (
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => engineRef.current?.interactWithCurrentNpc('FRIENDLY')} className="rounded-lg border-2 border-[#111318] bg-amber-300 px-2 py-2 text-[10px] font-extrabold hover:bg-amber-200">💛 Trò chuyện (+10% tiền)</button>
-              <button type="button" onClick={() => engineRef.current?.interactWithCurrentNpc('QUICK')} className="rounded-lg border-2 border-[#111318] bg-sky-200 px-2 py-2 text-[10px] font-extrabold hover:bg-sky-100">⏳ Xin thêm thời gian</button>
+              <button type="button" onClick={() => engineRef.current?.interactWithCurrentNpc('FRIENDLY')} className="min-h-[44px] rounded-lg border-2 border-[#111318] bg-amber-300 px-2 py-2 text-xs font-extrabold hover:bg-amber-200">💛 Trò chuyện (+10% tiền)</button>
+              <button type="button" onClick={() => engineRef.current?.interactWithCurrentNpc('QUICK')} className="min-h-[44px] rounded-lg border-2 border-[#111318] bg-sky-200 px-2 py-2 text-xs font-extrabold hover:bg-sky-100">⏳ Xin thêm thời gian</button>
             </div>
           ) : (
-            <p className="mt-2 rounded-lg bg-emerald-100 px-2 py-1.5 text-center text-[10px] font-extrabold text-emerald-800">Đã tương tác · Lựa chọn đã có hiệu lực cho đơn này</p>
+            <p className="mt-2 rounded-lg bg-emerald-100 px-2 py-1.5 text-center text-xs font-extrabold text-emerald-800">Đã tương tác · Lựa chọn đã có hiệu lực cho đơn này</p>
           )}
         </div>
       )}
@@ -2999,8 +3317,8 @@ export default function App() {
 
       {/* MENTAL MATH CHECKOUT MODAL ("Tính Tiền Thối") */}
       {hud.screen === 'PLAYING' && hud.checkout.active && !hud.shopOpen && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#111318]/75 p-4">
-          <div className="animate-register-pop w-full max-w-xl rounded-2xl bg-[#FFFDF5] text-[#111318] border-[3px] border-[#111318] comic-shadow p-6 flex flex-col gap-4">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#111318]/75 p-3 sm:p-4 overflow-y-auto allow-touch-scroll safe-inset-container">
+          <div className="animate-register-pop w-full max-w-xl rounded-2xl bg-[#FFFDF5] text-[#111318] border-[3px] border-[#111318] comic-shadow p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-4 my-auto">
             {/* Header + 5s Timer */}
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -3157,7 +3475,7 @@ export default function App() {
                       type="button"
                       onClick={() => engineRef.current?.addCheckoutBill(denom)}
                       style={{ backgroundColor: st.bg, borderColor: st.border, color: st.text }}
-                      className="relative flex flex-col items-center justify-center py-3 px-2 rounded-xl border-[2.5px] comic-shadow-sm hover:-translate-y-0.5 active:translate-y-0.5 transition-transform cursor-pointer"
+                      className="relative min-h-[54px] flex flex-col items-center justify-center py-3 px-2 rounded-xl border-[2.5px] comic-shadow-sm hover:-translate-y-0.5 active:translate-y-0.5 transition-transform cursor-pointer"
                     >
                       <span className="font-mono-tabular font-extrabold text-base">{st.label}</span>
                       <span className="text-[10px] font-bold opacity-70">Phím {st.keyHint}</span>
@@ -3171,7 +3489,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => engineRef.current?.submitCheckout()}
-              className="w-full py-3.5 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-base border-[3px] border-[#111318] comic-shadow-sm active:translate-y-0.5 transition-transform cursor-pointer"
+              className="min-h-[48px] w-full py-3.5 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-white font-display font-extrabold text-base border-[3px] border-[#111318] comic-shadow-sm active:translate-y-0.5 transition-transform cursor-pointer"
             >
               Thối Tiền! (Enter)
             </button>
@@ -3578,7 +3896,7 @@ export default function App() {
                 type="button"
                 onClick={() => engineRef.current?.setLoanModalOpen(false)}
                 aria-label="Đóng bảng vay nóng"
-                className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-[#111318] text-[#111318] cursor-pointer"
+                className="flex items-center justify-center w-11 h-11 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-[#111318] text-[#111318] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3613,7 +3931,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.borrowLoanShark(20000)}
-                className="w-full py-3 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#111318] font-display font-extrabold text-sm border-[2.5px] border-[#111318] comic-shadow-sm active:translate-y-0.5 cursor-pointer"
+                className="min-h-[44px] w-full py-3 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#111318] font-display font-extrabold text-sm border-[2.5px] border-[#111318] comic-shadow-sm active:translate-y-0.5 cursor-pointer"
               >
                 ⚡ Vay Ngay +20.000đ (Lãi 25%/ngày)
               </button>
@@ -3621,7 +3939,7 @@ export default function App() {
                 type="button"
                 disabled={hud.loanDebt === 0 || hud.money < hud.loanDebt}
                 onClick={() => engineRef.current?.repayLoanShark()}
-                className="w-full py-3 rounded-xl bg-[#10B981] hover:bg-[#34D399] disabled:bg-slate-200 disabled:text-slate-500 text-white font-display font-extrabold text-sm border-[2.5px] border-[#111318] cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[44px] w-full py-3 rounded-xl bg-[#10B981] hover:bg-[#34D399] disabled:bg-slate-200 disabled:text-slate-500 text-white font-display font-extrabold text-sm border-[2.5px] border-[#111318] cursor-pointer disabled:cursor-not-allowed"
               >
                 {hud.loanDebt === 0
                   ? 'Không Có Nợ Cần Trả'
@@ -3632,120 +3950,33 @@ export default function App() {
         </div>
       )}
 
-      {/* UPGRADE SHOP MODAL ("Cửa Hàng Nâng Cấp") */}
-      {hud.screen === 'PLAYING' && hud.shopOpen && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#111318]/80 p-4 pt-16 overflow-y-auto allow-touch-scroll safe-inset-container">
-          <div className="w-full max-w-2xl rounded-2xl bg-[#FFFDF5] text-[#111318] border-[3px] border-[#111318] comic-shadow p-6 flex flex-col gap-5 my-auto">
-            <div className="flex items-start justify-between gap-4 border-b-2 border-slate-200 pb-4">
-              <div>
-                <h2 className="font-display font-extrabold text-2xl text-[#111318]">
-                  Cửa Hàng Nâng Cấp Xe Bánh Tráng
-                </h2>
-                <p className="text-sm text-slate-600 mt-0.5">
-                  Dùng Xu hoặc Tiền Mặt (có thể vay từ Cột Điện) để trang bị đồ nghề vỉa hè.
-                </p>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="text-right">
-                  <div className="font-mono-tabular font-extrabold text-base text-amber-600">
-                    {hud.xu.toLocaleString('vi-VN')} Xu
-                  </div>
-                  <div className="font-mono-tabular font-bold text-xs text-emerald-700">
-                    {hud.money.toLocaleString('vi-VN')}đ
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseShop}
-                  aria-label="Đóng cửa hàng"
-                  className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-[#111318] text-[#111318] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {SHOP_ITEMS.map((item) => {
-                const owned = hud.upgrades[item.key];
-                const canAffordXu = hud.xu >= item.cost;
-                const cashCost = item.cost * 20;
-                const canAffordCash = hud.money >= cashCost;
-                return (
-                  <div
-                    key={item.id}
-                    style={{ backgroundColor: owned ? '#ECFDF5' : item.accent }}
-                    className="rounded-xl border-[2.5px] border-[#111318] p-4 flex flex-col justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display font-extrabold text-base text-[#111318]">
-                          {item.name}
-                        </h3>
-                        <span className="font-mono-tabular font-bold text-xs text-amber-800 whitespace-nowrap">
-                          {item.cost.toLocaleString('vi-VN')} Xu
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                        {item.desc}
-                      </p>
-                    </div>
-
-                    {owned ? (
-                      <div className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border-2 border-[#111318] font-display font-bold text-xs bg-[#10B981] text-white">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Đã Trang Bị</span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1.5">
-                        <button
-                          type="button"
-                          disabled={!canAffordXu}
-                          onClick={() => handleBuyItem(item.id)}
-                          className={`w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border-2 border-[#111318] font-display font-bold text-xs whitespace-nowrap transition-transform ${
-                            canAffordXu
-                              ? 'bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111318] active:translate-y-0.5 cursor-pointer'
-                              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                          }`}
-                        >
-                          <span>Mua ({item.cost.toLocaleString('vi-VN')} Xu)</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!canAffordCash}
-                          onClick={() => engineRef.current?.buyShopItem(item.id, true)}
-                          className={`w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border-2 border-[#111318] font-mono-tabular font-bold text-[11px] whitespace-nowrap transition-transform ${
-                            canAffordCash
-                              ? 'bg-white hover:bg-emerald-50 text-emerald-800 active:translate-y-0.5 cursor-pointer'
-                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                          }`}
-                        >
-                          <span>Mua Tiền Mặt ({cashCost.toLocaleString('vi-VN')}đ)</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={handleCloseShop}
-                className="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-slate-800 text-white font-display font-bold text-sm cursor-pointer"
-              >
-                Đóng &amp; Bán Tiếp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* UNIFIED 3-TAB SHOP MODAL (Tạp Hóa Dì Ba & Cửa Hàng Trong Ca Bán) */}
+      <ShopModal
+        open={hubShopOpen || (hud.screen === 'PLAYING' && hud.shopOpen)}
+        onClose={() => {
+          setHubShopOpen(false);
+          if (hud.shopOpen) handleCloseShop();
+        }}
+        hud={hud}
+        defaultTab={hubShopOpen ? 'STALL' : 'TOOLS'}
+        onUpgradeStall={(stage: StallStage) => {
+          engineRef.current?.buyStallStageUpgrade(stage);
+        }}
+        onBuyTool={(id: ShopItemId, payWithVnd: boolean) => {
+          engineRef.current?.buyShopItem(id, payWithVnd);
+        }}
+        onBuyDecoration={(id) => {
+          engineRef.current?.buyGarageDecoration(id);
+        }}
+        onEquipDecoration={(id) => {
+          engineRef.current?.equipGarageDecoration(id);
+        }}
+      />
 
       {/* PAUSE MODAL */}
       {hud.screen === 'PAUSED' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#111318]/75 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#FFFDF5] text-[#111318] border-[3px] border-[#111318] comic-shadow p-7 flex flex-col gap-5">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#111318]/75 p-4 overflow-y-auto allow-touch-scroll safe-inset-container">
+          <div className="w-full max-w-lg rounded-2xl bg-[#FFFDF5] text-[#111318] border-[3px] border-[#111318] comic-shadow p-6 sm:p-7 flex flex-col gap-5 my-auto">
             <div>
               <h2 className="font-display font-extrabold text-2xl text-[#111318]">
                 Tạm Nghỉ Đẩy Xe

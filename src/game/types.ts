@@ -62,11 +62,15 @@ export interface NewspaperEvent {
 
 export type VehicleLevel = 1 | 2 | 3 | 5;
 
+export type StallStage = 1 | 2 | 3;
+
 export interface DailyBuffs {
   luckyCharm: boolean; // +10% tips for the day (Feng Shui Master)
   proteinBuff: boolean; // Run faster during Police Raids (Gym Bro)
   landladySpeedBuff: boolean; // Temporary speed buff for next Police Raid (Bribed Landlady)
   karmaBuff: boolean; // +15% tips & fortune karma for the day (Bazi Business Reading)
+  drinkPatienceBuff?: boolean; // +20% customer patience for the day (Quán Nước Chú Ba)
+  drinkCalmHeatBuff?: boolean; // -30% police heat gain for the day (Quán Nước Chú Ba)
 }
 
 export interface DayPnlSummary {
@@ -703,6 +707,8 @@ export interface GameHudSnapshot {
   newspaper: NewspaperEvent;
   dayPnl: DayPnlSummary;
   vehicleLevel: VehicleLevel;
+  stallStage: StallStage;
+  hasHelperStaff: boolean;
   dailyBuffs: DailyBuffs;
   freeDodgesLeft: number;
   dailyHexagram: DailyHexagram;

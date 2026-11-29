@@ -19,6 +19,7 @@ import {
   type Rect,
 } from './layout';
 import { ELEMENT_META, SEASONING_LABEL, SEASONING_RANGE, TOPPING_MAP, TOPPINGS } from './orders';
+import { getToppingLockReason } from './progression';
 import type {
   ArrowKey,
   BossFightState,
@@ -47,6 +48,7 @@ import type {
   SaigonRainState,
   SeasoningMeter,
   ShopUpgrades,
+  StallStage,
   TiktokQteState,
   ToppingId,
   VehicleLevel,
@@ -71,6 +73,7 @@ export interface RenderState {
   addedToppings: Record<ToppingId, number>;
   inventory: InventoryState;
   playerLevel: number;
+  stallStage?: StallStage;
   bowlIngredients: BowlIngredient[];
   flyingToppings: FlyingTopping[];
   flyingCash: FlyingCashItem[];
@@ -404,7 +407,9 @@ function drawCustomerCharacter(
   x: number,
   y: number,
   time: number,
-  sickTimer = 0
+  sickTimer = 0,
+  scale = 1,
+  isPhonePortrait = false
 ): void {
   const ratio = Math.max(0, order.patience / order.maxPatience);
   const anxious = ratio < 0.35 || Boolean(order.isAngry);
@@ -414,6 +419,9 @@ function drawCustomerCharacter(
 
   ctx.save();
   ctx.translate(x, y + bounce);
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
 
@@ -953,6 +961,25 @@ function drawCustomerCharacter(
       : order.customerType === 'HEARTBROKEN_GENZ'
       ? '#F3E8FF'
       : '#FEF3C7';
+
+  if (isPhonePortrait) {
+    ctx.restore();
+    // Bảng tên trên điện thoại dọc: căn gọn dưới cằm khách, không vượt quá mép trái hoặc khu vực đợi
+    ctx.save();
+    ctx.font = '800 10.5px "Bricolage Grotesque", sans-serif';
+    const maxNameW = Math.max(76, x + 26);
+    const pLabelW = Math.min(maxNameW, ctx.measureText(order.customerLabel).width + 14);
+    const boxX = Math.max(4, Math.min(x - pLabelW * 0.5, x + 30 - pLabelW));
+    const boxY = y + 1;
+    drawComicBox(ctx, { x: boxX, y: boxY, w: pLabelW, h: 20 }, tagBg, 6, 1.5, 2);
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(order.customerLabel, boxX + pLabelW * 0.5, boxY + 10.5, pLabelW - 8);
+    ctx.restore();
+    return;
+  }
+
   drawComicBox(
     ctx,
     { x: -labelW * 0.5, y: -14, w: labelW, h: 25 },
@@ -997,6 +1024,145 @@ function drawOrderBubble(
 
   const padX = 16;
   const innerW = b.w - padX * 2;
+
+  // Điện thoại dọc: bong bóng đơn hàng dạng danh sách kiểm tra dọc (1 yêu cầu / 1 dòng), chữ lớn dễ đọc
+  if (layout.isPhonePortrait) {
+    const cPadX = 10;
+    const cInnerW = Math.max(40, b.w - cPadX * 2);
+    const topY = b.y + 6;
+
+    const timerText = `Chờ ${Math.ceil(order.patience)}s`;
+    ctx.font = '800 11px "JetBrains Mono", monospace';
+    const timerW = ctx.measureText(timerText).width + 8;
+    ctx.fillStyle = order.patience / order.maxPatience < 0.28 ? '#BE123C' : '#334155';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(timerText, b.x + b.w - cPadX, topY + 9);
+
+    let specialTag = '';
+    if (order.baziProfile) specialTag = `☯ ${order.baziProfile.dayMaster}`;
+    else if (order.hasTraTacCombo) specialTag = 'TRÀ TẮC L';
+    else if (order.elementTag) specialTag = `☯ ${ELEMENT_META[order.elementTag].shortLabel}`;
+    else if (order.hexagramBoosted) specialTag = '+35% QUẺ';
+
+    const leftAvailW = Math.max(48, cInnerW - timerW);
+    const isCuon = order.dishType === 'CUON';
+    let dishTag = isCuon ? 'BÁNH CUỐN' : 'BÁNH TRỘN';
+    ctx.font = '800 10px "Bricolage Grotesque", sans-serif';
+    let dishW = Math.min(leftAvailW * 0.62, ctx.measureText(dishTag).width + 12);
+    if (specialTag) {
+      ctx.font = '800 9px "Bricolage Grotesque", sans-serif';
+      const specTestW = ctx.measureText(specialTag).width + 8;
+      if (dishW + 4 + specTestW > leftAvailW) {
+        dishTag = isCuon ? 'CUỐN' : 'TRỘN';
+        ctx.font = '800 10px "Bricolage Grotesque", sans-serif';
+        dishW = Math.min(leftAvailW * 0.44, ctx.measureText(dishTag).width + 10);
+      }
+    }
+    drawComicBox(ctx, { x: b.x + cPadX, y: topY, w: dishW, h: 18 }, isCuon ? '#DBEAFE' : '#FEF3C7', 6, 0, 1.5);
+    ctx.font = '800 10px "Bricolage Grotesque", sans-serif';
+    ctx.fillStyle = isCuon ? '#1E40AF' : '#92400E';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(dishTag, b.x + cPadX + dishW * 0.5, topY + 9, dishW - 4);
+
+    if (specialTag) {
+      const specMaxW = Math.max(24, leftAvailW - dishW - 4);
+      ctx.font = '800 9px "Bricolage Grotesque", sans-serif';
+      const specW = Math.min(specMaxW, ctx.measureText(specialTag).width + 8);
+      drawComicBox(ctx, { x: b.x + cPadX + dishW + 4, y: topY + 1, w: specW, h: 16 }, '#F3E8FF', 5, 0, 1);
+      ctx.fillStyle = '#7E22CE';
+      ctx.fillText(specialTag, b.x + cPadX + dishW + 4 + specW * 0.5, topY + 9, specW - 4);
+    }
+
+    const barY = topY + 21;
+    const pRatio = Math.max(0, Math.min(1, order.patience / order.maxPatience));
+    ctx.fillStyle = '#E2E8F0';
+    roundRectPath(ctx, b.x + cPadX, barY, cInnerW, 5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = pRatio > 0.5 ? '#10B981' : pRatio > 0.25 ? '#F59E0B' : '#E11D48';
+    if (pRatio > 0.02) {
+      roundRectPath(ctx, b.x + cPadX + 1, barY + 1, Math.max(4, (cInnerW - 2) * pRatio), 3, 1.5);
+      ctx.fill();
+    }
+
+    interface ChecklistLine {
+      text: string;
+      status: 'done' | 'over' | 'pending' | 'info';
+      accent?: string;
+    }
+    const items: ChecklistLine[] = [];
+    const reqEntries = (Object.keys(order.requiredToppings) as ToppingId[]).filter((k) => order.requiredToppings[k] > 0);
+    for (const tid of reqEntries) {
+      const need = order.requiredToppings[tid];
+      const got = addedToppings[tid] || 0;
+      items.push({
+        text: `${TOPPING_MAP[tid].shortName} ${got}/${need}`,
+        status: got > need ? 'over' : got === need ? 'done' : 'pending',
+      });
+    }
+    if (order.targetSlices > 0) {
+      const cutDone = cutCount === order.targetSlices;
+      const cutOver = cutCount > order.targetSlices;
+      items.push({
+        text: prepStep === 'CUTTING' ? `Cắt ${cutCount}/${order.targetSlices} khúc` : `Cắt ${order.targetSlices} khúc`,
+        status: cutOver ? 'over' : cutDone ? 'done' : 'pending',
+        accent: '#1D4ED8',
+      });
+    } else {
+      items.push({ text: 'Không bánh tráng', status: 'info', accent: '#9333EA' });
+    }
+    items.push({
+      text: `Chanh: ${SEASONING_LABEL[order.limeTarget]}`,
+      status: 'info',
+      accent: '#3F6212',
+    });
+    items.push({
+      text: `Sa tế: ${SEASONING_LABEL[order.chiliTarget]}`,
+      status: 'info',
+      accent: '#C2410C',
+    });
+
+    const listStartY = barY + 9;
+    const listAvailH = Math.max(24, b.y + b.h - 6 - listStartY);
+    const rowH = Math.max(12.5, Math.min(20, Math.floor(listAvailH / Math.max(1, items.length))));
+    const fontSize = rowH >= 17 ? 13 : rowH >= 15 ? 12 : 11;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const cy = listStartY + i * rowH + rowH * 0.5;
+      if (cy + rowH * 0.45 > b.y + b.h - 2) break;
+
+      const dotColor =
+        item.status === 'done'
+          ? '#059669'
+          : item.status === 'over'
+          ? '#E11D48'
+          : item.status === 'pending'
+          ? '#D97706'
+          : item.accent ?? '#475569';
+      const prefix = item.status === 'done' ? '✓' : item.status === 'over' ? '✕' : '•';
+
+      ctx.font = `800 ${fontSize}px "Bricolage Grotesque", sans-serif`;
+      ctx.fillStyle = dotColor;
+      ctx.fillText(prefix, b.x + cPadX, cy);
+
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillStyle =
+        item.status === 'done'
+          ? '#065F46'
+          : item.status === 'over'
+          ? '#9F1239'
+          : item.status === 'info' && item.accent
+          ? item.accent
+          : INK;
+      ctx.fillText(item.text, b.x + cPadX + 13, cy, Math.max(20, cInnerW - 14));
+    }
+    return;
+  }
+
   if ((layout.isCompact || layout.isHubLandscape) && order.dishType === 'CUON' && (Boolean(layout.stepBarRect) || layout.isHubLandscape)) {
     const cPadX = 10;
     const cInnerW = Math.max(40, b.w - cPadX * 2);
@@ -1738,7 +1904,9 @@ function renderCookingPhase(
       layout.customerX,
       layout.customerY,
       time,
-      state.sickCustomerTimer
+      state.sickCustomerTimer,
+      layout.customerScale,
+      layout.isPhonePortrait
     );
     if (state.order.isAngry) {
       const appeaseRect = getAppeaseActiveRect(layout);
@@ -1921,9 +2089,10 @@ function renderCookingPhase(
   ctx.stroke();
 
   const isCompactCuon = layout.isCompact && state.dishType === 'CUON' && Boolean(layout.stepBarRect);
+  const hideRimSign = layout.isPhonePortrait || isCompactCuon;
 
   // Sign with Vehicle Level & optional RGB LED Upgrade glow!
-  if (!isCompactCuon) {
+  if (!hideRimSign) {
     const vehicleTag =
       state.vehicleLevel === 3
         ? 'AIR BLADE'
@@ -1995,7 +2164,7 @@ function renderCookingPhase(
   }
 
   // Viral Mode & Daily Buff badges on counter rim
-  if (!isCompactCuon) {
+  if (!hideRimSign) {
     let badgeX = 208;
     if (state.viralOrdersLeft > 0) {
       drawComicBox(ctx, { x: badgeX, y: layout.counterY - 14, w: 148, h: 28 }, '#FEF08A', 7, 2, 2.5);
@@ -2065,22 +2234,32 @@ function renderCookingPhase(
   } else if (state.flowRhythm.active) {
     renderFlowRhythmStation(ctx, state, layout);
   } else {
-    if (isCompactCuon && layout.stepBarRect) {
+    if ((layout.isPhonePortrait || isCompactCuon) && layout.stepBarRect) {
       const sb = layout.stepBarRect;
       drawComicBox(ctx, sb, '#FFFDF5', 10, 2, 2);
-      const cuonSteps: { key: PrepStep; text: string }[] = [
-        { key: 'TOPPINGS', text: 'Bước 1/4 · Rải topping' },
-        { key: 'SEASONING', text: 'Bước 2/4 · Nêm gia vị' },
-        { key: 'ROLLING', text: 'Bước 3/4 · Cuốn bánh' },
-        { key: 'CUTTING', text: 'Bước 4/4 · Cắt & giao' },
-      ];
-      const activeIdx = Math.max(0, cuonSteps.findIndex((s) => s.key === state.prepStep));
+      const stepList: { key: PrepStep; text: string }[] =
+        state.dishType === 'CUON'
+          ? [
+              { key: 'TOPPINGS', text: 'Bước 1/4 · Rải topping' },
+              { key: 'SEASONING', text: 'Bước 2/4 · Nêm gia vị' },
+              { key: 'ROLLING', text: 'Bước 3/4 · Cuốn bánh' },
+              { key: 'CUTTING', text: 'Bước 4/4 · Cắt & giao' },
+            ]
+          : [
+              { key: 'CUTTING', text: 'Bước 1/4 · Cắt bánh' },
+              { key: 'TOPPINGS', text: 'Bước 2/4 · Bỏ topping' },
+              { key: 'SEASONING', text: 'Bước 3/4 · Nêm gia vị' },
+              { key: 'SHAKING', text: 'Bước 4/4 · Lắc & giao' },
+            ];
+      const activeIdx = state.prepStep === 'READY'
+        ? 3
+        : Math.max(0, stepList.findIndex((s) => s.key === state.prepStep));
       const dotSize = 20;
       const dotGap = 4;
       const dotsStartX = sb.x + 8;
       const dotY = sb.y + (sb.h - dotSize) * 0.5;
 
-      cuonSteps.forEach((_, idx) => {
+      stepList.forEach((_, idx) => {
         const dx = dotsStartX + idx * (dotSize + dotGap);
         const done = idx < activeIdx;
         const active = idx === activeIdx;
@@ -2105,7 +2284,7 @@ function renderCookingPhase(
       ctx.fillStyle = INK;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(cuonSteps[activeIdx].text, labelX, sb.y + sb.h * 0.5 + 0.5, labelMaxW);
+      ctx.fillText(stepList[activeIdx].text, labelX, sb.y + sb.h * 0.5 + 0.5, labelMaxW);
     } else {
       const stepNames: { key: PrepStep; label: string }[] =
         state.dishType === 'CUON'
@@ -2516,34 +2695,42 @@ function drawElectricPoleNpc(
   ctx.fill();
   ctx.stroke();
 
-  // Top crossbar & black tangled cables
+  // Thanh ngang cột điện + dây điện (rút gọn trên điện thoại dọc để dây không cắt ngang đơn hàng)
+  const narrowPole = r.w <= 40;
+  const crossbarHalf = narrowPole ? 15 : 24;
   ctx.fillStyle = '#475569';
-  ctx.fillRect(poleX - 24, r.y + 8, 48, 7);
-  ctx.strokeRect(poleX - 24, r.y + 8, 48, 7);
+  ctx.fillRect(poleX - crossbarHalf, r.y + 8, crossbarHalf * 2, 6);
+  ctx.strokeRect(poleX - crossbarHalf, r.y + 8, crossbarHalf * 2, 6);
   ctx.strokeStyle = '#18181B';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(0, r.y + 18);
-  ctx.quadraticCurveTo(poleX, r.y + 4, poleX + 140, r.y + 12);
+  ctx.moveTo(0, r.y + 15);
+  if (narrowPole) {
+    ctx.quadraticCurveTo(poleX, r.y + 5, poleX + 18, r.y + 13);
+  } else {
+    ctx.quadraticCurveTo(poleX, r.y + 4, poleX + 140, r.y + 12);
+  }
   ctx.stroke();
 
-  // Colorful Loan Shark Flyers ("VAY NÓNG 20K") pasted on the pole
-  const compactPole = r.h < 105;
-  const flyer1: Rect = { x: poleX - 22, y: r.y + (compactPole ? 18 : 28), w: 44, h: compactPole ? 26 : 30 };
+  // Tờ rơi "VAY NÓNG 20K" dán trên cột điện
+  const compactPole = r.h < 105 || narrowPole;
+  const flyer1W = narrowPole ? 32 : 44;
+  const flyer1: Rect = { x: poleX - flyer1W * 0.5, y: r.y + (compactPole ? 18 : 28), w: flyer1W, h: compactPole ? 24 : 30 };
   drawComicBox(ctx, flyer1, hovered ? '#FEF08A' : '#FDE047', 4, 2, 2);
-  ctx.font = '800 8px "Bricolage Grotesque", sans-serif';
+  ctx.font = narrowPole ? '800 7px "Bricolage Grotesque", sans-serif' : '800 8px "Bricolage Grotesque", sans-serif';
   ctx.fillStyle = '#DC2626';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('VAY NÓNG', poleX, flyer1.y + flyer1.h * 0.34, flyer1.w - 4);
+  ctx.fillText('VAY NÓNG', poleX, flyer1.y + flyer1.h * 0.34, flyer1.w - 3);
   ctx.fillStyle = INK;
-  ctx.fillText(loanDebt > 0 ? `NỢ ${Math.round(loanDebt / 1000)}K` : '20.000đ', poleX, flyer1.y + flyer1.h * 0.72, flyer1.w - 4);
+  ctx.fillText(loanDebt > 0 ? `NỢ ${Math.round(loanDebt / 1000)}K` : '20.000đ', poleX, flyer1.y + flyer1.h * 0.72, flyer1.w - 3);
 
-  const flyer2: Rect = { x: poleX - 19, y: flyer1.y + flyer1.h + (compactPole ? 4 : 7), w: 38, h: compactPole ? 19 : 23 };
+  const flyer2W = narrowPole ? 30 : 38;
+  const flyer2: Rect = { x: poleX - flyer2W * 0.5, y: flyer1.y + flyer1.h + (compactPole ? 4 : 7), w: flyer2W, h: compactPole ? 18 : 23 };
   drawComicBox(ctx, flyer2, '#FFE4E6', 3, 1.5, 2);
-  ctx.font = '800 7.5px "Bricolage Grotesque", sans-serif';
+  ctx.font = narrowPole ? '800 6.5px "Bricolage Grotesque", sans-serif' : '800 7.5px "Bricolage Grotesque", sans-serif';
   ctx.fillStyle = '#9F1239';
-  ctx.fillText('0 THẾ CHẤP', poleX, flyer2.y + flyer2.h * 0.5, flyer2.w - 4);
+  ctx.fillText('0 THẾ CHẤP', poleX, flyer2.y + flyer2.h * 0.5, flyer2.w - 3);
 
   if (hovered) {
     const pulse = 1 + Math.sin(time * 12) * 0.05;
@@ -3251,8 +3438,8 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
     const stockKey = stockKeys[t.id];
     const stock = stockKey ? state.inventory[stockKey] : null;
     const outOfStock = stock !== null && stock <= 0;
-    const unlockLevel = t.id === 'pho_mai' ? 2 : t.id === 'tran_chau' ? 3 : t.id === 'sau_rieng' ? 5 : t.id === 'nuoc_cot_dua' ? 6 : 1;
-    const levelLocked = state.playerLevel < unlockLevel;
+    const lockReason = getToppingLockReason(t.id, state.playerLevel, state.stallStage ?? 1);
+    const levelLocked = Boolean(lockReason);
     const hovered = state.hoverTrayId === t.id && !outOfStock && !levelLocked;
     const trayBg = levelLocked
       ? '#CBD5E1'
@@ -3269,8 +3456,8 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
 
     drawComicBox(ctx, drawRect, trayBg, 12, 3, 2.5);
 
-    if (isCompactCuon && drawRect.h >= MOBILE_MIN_TAP) {
-      const iconX = count > 0 ? drawRect.x + drawRect.w * 0.34 : drawRect.x + drawRect.w * 0.5;
+    if ((layout.isPhonePortrait || isCompactCuon) && drawRect.h >= MOBILE_MIN_TAP) {
+      const iconX = (state.dishType === 'CUON' && count > 0) ? drawRect.x + drawRect.w * 0.34 : drawRect.x + drawRect.w * 0.5;
       drawToppingIcon(ctx, t.id, iconX, drawRect.y + 15, 0.58);
 
       if (!levelLocked && stock !== null && stock <= 2) {
@@ -3295,7 +3482,7 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
       ctx.font = '800 10px "JetBrains Mono", monospace';
       if (levelLocked) {
         ctx.fillStyle = '#7C3AED';
-        ctx.fillText(`🔒 Cấp ${unlockLevel}`, drawRect.x + drawRect.w * 0.5, drawRect.y + drawRect.h - 8, drawRect.w - 6);
+        ctx.fillText(`🔒 ${lockReason}`, drawRect.x + drawRect.w * 0.5, drawRect.y + drawRect.h - 8, drawRect.w - 6);
       } else if (need > 0) {
         ctx.fillStyle = count > need ? '#E11D48' : count === need ? '#059669' : '#B45309';
         ctx.fillText(`${count}/${need}`, drawRect.x + drawRect.w * 0.5, drawRect.y + drawRect.h - 8, drawRect.w - 6);
@@ -3323,10 +3510,10 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
       ctx.fillStyle = levelLocked || outOfStock ? '#64748B' : INK;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(levelLocked ? `Lv ${unlockLevel}` : t.shortName, textX, drawRect.y + drawRect.h * 0.5 - 5, Math.max(8, drawRect.x + drawRect.w - textX - 3));
+      ctx.fillText(levelLocked ? (lockReason ?? 'Khóa') : t.shortName, textX, drawRect.y + drawRect.h * 0.5 - 5, Math.max(8, drawRect.x + drawRect.w - textX - 3));
       ctx.font = '700 7px "JetBrains Mono", monospace';
       ctx.fillStyle = outOfStock ? '#E11D48' : count > need ? '#E11D48' : need > 0 && count === need ? '#059669' : '#64748B';
-      const stockText = levelLocked ? 'KHOÁ' : `${progressStr}${stock !== null ? ` · ${stock}` : ''}`;
+      const stockText = levelLocked ? 'KHÓA' : `${progressStr}${stock !== null ? ` · ${stock}` : ''}`;
       ctx.fillText(stockText, textX, drawRect.y + drawRect.h * 0.5 + 6, Math.max(8, drawRect.x + drawRect.w - textX - 3));
     } else if (drawRect.w < 112) {
       // Compact Portrait Tray (fits 4-column iPhone/Android thumb grid cleanly)
@@ -3341,7 +3528,7 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
       ctx.font = '700 10px "JetBrains Mono", monospace';
       if (levelLocked) {
         ctx.fillStyle = '#7C3AED';
-        ctx.fillText(`🔒 Cấp ${unlockLevel}`, drawRect.x + drawRect.w * 0.5, drawRect.y + drawRect.h - 8, drawRect.w - 8);
+        ctx.fillText(`🔒 ${lockReason}`, drawRect.x + drawRect.w * 0.5, drawRect.y + drawRect.h - 8, drawRect.w - 8);
       } else {
         ctx.fillStyle = outOfStock
           ? '#E11D48'
@@ -3373,7 +3560,7 @@ function renderToppingTrays(ctx: CanvasRenderingContext2D, state: RenderState, l
       ctx.font = '700 11px "JetBrains Mono", monospace';
       if (levelLocked) {
         ctx.fillStyle = '#7C3AED';
-        ctx.fillText(`🔒 Mở ở cấp ${unlockLevel}`, drawRect.x + 58, drawRect.y + drawRect.h * 0.5 + 10, drawRect.w - 64);
+        ctx.fillText(`🔒 ${lockReason}`, drawRect.x + 58, drawRect.y + drawRect.h * 0.5 + 10, drawRect.w - 64);
       } else {
         ctx.fillStyle = outOfStock
           ? '#E11D48'
@@ -3824,11 +4011,11 @@ function renderTronStation(ctx: CanvasRenderingContext2D, state: RenderState, la
       ctx.fillText(instruction, layout.boardCenterX, boardRect.y - 16, w - 28);
     }
 
-    drawButton(ctx, layout.secondaryBtn, layout.secondaryBtn.w < 64 ? 'Cắt lại' : 'Cắt Lại', '#FFFFFF', INK, state.hoverSecondary);
+    drawButton(ctx, layout.secondaryBtn, layout.secondaryBtn.w < 64 ? '↶' : 'Cắt Lại', '#FFFFFF', INK, state.hoverSecondary);
     drawButton(
       ctx,
       layout.primaryBtn,
-      'Xong Cắt · Bỏ Topping →',
+      layout.isPhonePortrait ? 'Xong cắt →' : 'Xong Cắt · Bỏ Topping →',
       count === target ? '#10B981' : '#F59E0B',
       count === target ? '#FFFFFF' : INK,
       state.hoverPrimary

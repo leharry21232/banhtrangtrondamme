@@ -3,17 +3,23 @@ import { BASE_MARKET_PRICES, RAW_INGREDIENTS } from '../orders';
 import {
   NEIGHBORHOOD_HELP_QUEST,
   NEIGHBORHOOD_PARCEL_QUEST,
+  NPC_MINI_QUESTS,
   WORLD_INTERACTABLES,
+  getHubInteractActionLabel,
+  getHubLocationDisplayName,
+  getNpcMiniQuestProgress,
   getVendorLocation,
   type NeighborhoodEvent,
   type NeighborhoodHelpQuestStatus,
   type NeighborhoodParcelQuestStatus,
+  type NpcMiniQuestId,
   type WorldInteractable,
 } from '../world';
 import type { GameHudSnapshot } from '../types';
 import { LIGHTING_PRESETS, NPC_VISUAL_META, type TimeOfDayLighting } from './config';
 import { NeighborhoodCanvasRenderer } from './renderer';
 import { getNpcVisualMeta, type FacingDirection } from './sprites';
+import { useInputCapabilities } from '../useInputCapabilities';
 
 export type WorldPanelTab = 'MAP' | 'BAG' | 'JOURNAL' | 'PHONE' | null;
 
@@ -46,6 +52,7 @@ export interface NeighborhoodMapViewProps {
   onAcceptParcelQuest: () => void;
   onDeferParcelQuest: () => void;
   onCloseParcelQuestOffer: () => void;
+  miniQuestClaimedIds?: NpcMiniQuestId[];
 }
 
 /** Icon pixel SVG nhất quán cho thanh nút dưới (Bản đồ, Túi đồ, Nhiệm vụ, Điện thoại) */
@@ -174,7 +181,7 @@ function WorldDialogueBox({
       <div className="flex min-w-0 flex-col justify-between gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F2DCAD]/20 pb-1">
           <strong className="font-pixel text-sm font-bold tracking-wide text-[#FFD15C]">
-            {npc.name}
+            {getHubLocationDisplayName(npc.id)}
           </strong>
           <span className="text-[10px] font-semibold text-[#C8DFC6]">
             {npc.kind === 'NPC' ? meta.role : 'Địa điểm khu phố'}
@@ -271,16 +278,16 @@ function VirtualThumbJoystick({
       }}
       onPointerCancel={resetStick}
       onLostPointerCapture={resetStick}
-      className="relative flex h-24 w-24 touch-none items-center justify-center rounded-full border-2 border-[#E8CFA0]/55 bg-[#1B1410]/50 backdrop-blur-[2px] sm:h-24 sm:w-24"
+      className="relative flex h-[110px] w-[110px] touch-none items-center justify-center rounded-full border-2 border-[#E8CFA0]/55 bg-[#1B1410]/55 backdrop-blur-[2px]"
     >
       {/* Mũi tên chỉ hướng mờ hỗ trợ nhìn nhanh */}
-      <span className="pointer-events-none absolute top-1 text-[10px] font-bold text-[#F2DCAD]/65">▲</span>
-      <span className="pointer-events-none absolute bottom-1 text-[10px] font-bold text-[#F2DCAD]/65">▼</span>
-      <span className="pointer-events-none absolute left-1.5 text-[10px] font-bold text-[#F2DCAD]/65">◀</span>
-      <span className="pointer-events-none absolute right-1.5 text-[10px] font-bold text-[#F2DCAD]/65">▶</span>
+      <span className="pointer-events-none absolute top-1.5 text-[10px] font-bold text-[#F2DCAD]/65">▲</span>
+      <span className="pointer-events-none absolute bottom-1.5 text-[10px] font-bold text-[#F2DCAD]/65">▼</span>
+      <span className="pointer-events-none absolute left-2 text-[10px] font-bold text-[#F2DCAD]/65">◀</span>
+      <span className="pointer-events-none absolute right-2 text-[10px] font-bold text-[#F2DCAD]/65">▶</span>
       <div
         style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
-        className="pointer-events-none h-10 w-10 rounded-full border-2 border-[#4A2E1E] bg-[#FFD15C]/85 shadow-[0_2px_0_#110C09]"
+        className="pointer-events-none h-11 w-11 rounded-full border-2 border-[#4A2E1E] bg-[#FFD15C]/85 shadow-[0_2px_0_#110C09]"
       />
     </div>
   );
@@ -320,23 +327,31 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
     onAcceptParcelQuest,
     onDeferParcelQuest,
     onCloseParcelQuestOffer,
+    miniQuestClaimedIds = [],
   } = props;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<NeighborhoodCanvasRenderer | null>(null);
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
   const [eventExpanded, setEventExpanded] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { isTouchCapable, hasFinePointerOrKeyboard } = useInputCapabilities();
 
   // Giữ state mới nhất trong ref để vòng lặp canvas 60fps không phải khởi tạo lại
   const latestPropsRef = useRef({
     nearbyLocation,
     lighting,
     rainActive: hud.rainActive,
+    stallStage: hud.stallStage,
+    playerLevel: hud.playerLevel,
     getLivePlayerPosition,
   });
   latestPropsRef.current = {
     nearbyLocation,
     lighting,
     rainActive: hud.rainActive,
+    stallStage: hud.stallStage,
+    playerLevel: hud.playerLevel,
     getLivePlayerPosition,
   };
 
@@ -383,9 +398,11 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
           nearbyLocationId: cur.nearbyLocation?.id ?? null,
           lighting: cur.lighting,
           rainActive: cur.rainActive,
+          stallStage: cur.stallStage,
+          marketLocked: cur.playerLevel < 8,
           safeInsets: {
-            top: isNarrow ? 64 : 60,
-            bottom: isNarrow ? 116 : 84,
+            top: isNarrow ? 74 : 64,
+            bottom: isNarrow ? 128 : 88,
             left: 8,
             right: 8,
           },
@@ -407,32 +424,52 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
     100,
     (hud.storyMission.progress / Math.max(1, hud.storyMission.target)) * 100,
   );
+  const interactActionLabel = nearbyLocation
+    ? getHubInteractActionLabel(nearbyLocation.id, hud.playerLevel)
+    : 'Tương tác';
 
   return (
     <div className="fixed inset-0 z-[80] h-[100dvh] w-full overflow-hidden bg-[#1B222C] text-[#FFF8E7] select-none touch-none">
-      {/* Canvas 2D pixel art lấp đầy toàn màn hình */}
+      {/* Canvas 2D pixel art lấp đầy toàn màn hình — hỗ trợ chạm trực tiếp vào điểm tương tác khi ở gần */}
       <canvas
         ref={canvasRef}
+        onPointerDown={(e) => {
+          tapStartRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const start = tapStartRef.current;
+          tapStartRef.current = null;
+          if (!start || !canvasRef.current) return;
+          if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) return;
+          const hitId = rendererRef.current?.hitTestInteractable(
+            e.clientX,
+            e.clientY,
+            canvasRef.current,
+          );
+          if (hitId && nearbyLocation?.id === hitId) {
+            onInteract();
+          }
+        }}
         className="block h-full w-full [image-rendering:pixelated]"
         aria-label="Bản đồ khu phố Sài Gòn"
       />
 
-      {/* HUD GÓC TRÊN TRÁI — Gọn, không che bảng hiệu tiệm phía dưới */}
+      {/* HUD GÓC TRÊN TRÁI — Gọn (~<= 15% chiều cao màn hình), không che bảng hiệu */}
       <header
         style={{
           top: 'max(8px, env(safe-area-inset-top))',
           left: 'max(8px, env(safe-area-inset-left))',
         }}
-        className="pointer-events-auto absolute z-30 flex max-w-[min(62vw,280px)] flex-col gap-1 border-2 border-[#4A2E1E] bg-[#261B15]/88 px-2.5 py-1.5 shadow-[3px_3px_0_#110C09] backdrop-blur-[2px]"
+        className="pointer-events-auto absolute z-30 flex max-h-[15dvh] max-w-[min(58vw,276px)] flex-col justify-center gap-0.5 border-2 border-[#4A2E1E] bg-[#261B15]/88 px-2.5 py-1 shadow-[3px_3px_0_#110C09] backdrop-blur-[2px]"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
           <span className="font-pixel font-bold text-[#FFD15C] tabular-nums">
             {hud.money.toLocaleString('vi-VN')}đ
           </span>
           <span className="text-[11px] font-semibold text-[#F2DCAD]">
-            Ngày {hud.day} · Cấp {hud.playerLevel}
+            N{hud.day} · Cấp {hud.playerLevel}
           </span>
-          <span className="border border-[#E6BA7A]/40 bg-[#4A3022] px-1.5 py-0.5 font-pixel text-[10px] font-bold text-[#FFE8B0]">
+          <span className="hidden sm:inline border border-[#E6BA7A]/40 bg-[#4A3022] px-1.5 py-0.5 font-pixel text-[10px] font-bold text-[#FFE8B0]">
             {lightingMeta.shortLabel}
           </span>
         </div>
@@ -460,7 +497,7 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
         <button
           type="button"
           onClick={() => setEventExpanded((v) => !v)}
-          className="flex min-h-[38px] items-center gap-1.5 border-2 border-[#4A2E1E] bg-[#261B15]/88 px-2.5 py-1 text-left shadow-[3px_3px_0_#110C09] backdrop-blur-[2px] active:translate-y-0.5"
+          className="flex min-h-[44px] items-center gap-1.5 border-2 border-[#4A2E1E] bg-[#261B15]/88 px-2.5 py-1 text-left shadow-[3px_3px_0_#110C09] backdrop-blur-[2px] active:translate-y-0.5"
           aria-expanded={eventExpanded}
         >
           <span className="font-pixel text-[11px] font-bold text-[#FFD15C]">
@@ -490,7 +527,7 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
         </div>
       )}
 
-      {/* CỤM ĐIỀU KHIỂN DƯỚI — Dạt hai góc, nửa trong suốt, chạm >= 44x44px */}
+      {/* CỤM ĐIỀU KHIỂN DƯỚI — Tự thích nghi theo thiết bị: không bao giờ chồng chéo */}
       <div
         style={{
           bottom: 'max(8px, env(safe-area-inset-bottom))',
@@ -499,30 +536,107 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
         }}
         className="pointer-events-none absolute z-30 flex items-end justify-between gap-2"
       >
-        {/* Góc trái: Joystick ảo cho điện thoại / máy tính bảng (ẩn khi dùng màn hình desktop lớn) */}
-        <div className="pointer-events-auto lg:hidden">
-          <VirtualThumbJoystick onChangeDirections={onSetTouchDirections} />
+        {/* Góc trái dưới: Joystick ảo 110px (cảm ứng) + Gợi ý phím (chuột/bàn phím) */}
+        <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-end">
+          {isTouchCapable && (
+            <div className="pointer-events-auto">
+              <VirtualThumbJoystick onChangeDirections={onSetTouchDirections} />
+            </div>
+          )}
+
+          {hasFinePointerOrKeyboard && (
+            <div className="pointer-events-none hidden sm:block border-2 border-[#4A2E1E] bg-[#261B15]/85 px-3 py-2 text-xs text-[#F2DCAD] shadow-[3px_3px_0_#110C09]">
+              <span className="font-pixel font-bold text-[#FFD15C]">WASD / Mũi tên</span> để đi ·{' '}
+              <span className="font-pixel font-bold text-[#FFD15C]">Phím E</span> để tương tác
+            </div>
+          )}
         </div>
 
-        {/* Desktop: Gợi ý phím tắt gọn ở góc dưới trái */}
-        <div className="pointer-events-none hidden border-2 border-[#4A2E1E] bg-[#261B15]/80 px-3 py-2 text-xs text-[#F2DCAD] shadow-[3px_3px_0_#110C09] lg:block">
-          <span className="font-pixel font-bold text-[#FFD15C]">WASD / Mũi tên</span> để đi ·{' '}
-          <span className="font-pixel font-bold text-[#FFD15C]">Phím E</span> để tương tác
+        {/* Giữa dưới trên điện thoại: Nút Menu tròn mở 4 công cụ, tách biệt khỏi Joystick và nút Tương tác */}
+        <div className="pointer-events-auto relative flex flex-col items-center sm:hidden">
+          {mobileMenuOpen && (
+            <nav
+              aria-label="Menu khu phố"
+              className="mb-2 grid grid-cols-2 gap-1.5 border-2 border-[#4A2E1E] bg-[#261B15]/95 p-1.5 shadow-[3px_3px_0_#110C09]"
+            >
+              {(
+                [
+                  { id: 'MAP', label: 'Bản đồ' },
+                  { id: 'BAG', label: 'Túi đồ' },
+                  { id: 'JOURNAL', label: 'Nhiệm vụ' },
+                  { id: 'PHONE', label: 'Điện thoại' },
+                ] as const
+              ).map((item) => {
+                const active = worldPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      onChangePanel(active ? null : item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex min-h-[44px] min-w-[74px] flex-col items-center justify-center gap-0.5 border-2 px-2 py-1 ${
+                      active
+                        ? 'border-[#FFD15C] bg-[#8D5A36] text-[#FFF8E7]'
+                        : 'border-[#5C3E2A] bg-[#3B2B22] text-[#F2DCAD]'
+                    }`}
+                  >
+                    <PixelTabIcon tab={item.id} />
+                    <span className="font-pixel text-[10px] font-bold leading-none whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            aria-expanded={mobileMenuOpen}
+            aria-label="Mở menu khu phố"
+            className={`flex h-12 w-12 items-center justify-center rounded-full border-2 font-pixel text-[11px] font-bold shadow-[3px_3px_0_#110C09] active:translate-y-0.5 ${
+              mobileMenuOpen || worldPanel
+                ? 'border-[#FFD15C] bg-[#8D5A36] text-[#FFF8E7]'
+                : 'border-[#4A2E1E] bg-[#261B15]/90 text-[#FFD15C]'
+            }`}
+          >
+            {mobileMenuOpen ? '✕' : 'Menu'}
+          </button>
         </div>
 
-        {/* Góc phải: Nút tương tác nổi bật + Thanh 4 nút Bản đồ / Túi đồ / Nhiệm vụ / Điện thoại */}
+        {/* Góc phải dưới: Nút tròn Tương tác (~72px trên điện thoại) + Thanh 4 nút trên Tablet/Laptop */}
         <div className="pointer-events-auto flex flex-col items-end gap-1.5">
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {nearbyLocation?.id === 'cart' && !cartVisitorEventSeen && (
-              <button
-                type="button"
-                onClick={onTriggerCuriousVisitor}
-                className="min-h-[44px] border-2 border-[#4A2E1E] bg-[#FFF0C9]/95 px-3 py-2 font-pixel text-xs font-bold text-[#241710] shadow-[3px_3px_0_#110C09] active:translate-y-0.5 hover:bg-[#FFE39A]"
-              >
-                💬 Khách tò mò
-              </button>
-            )}
+          {nearbyLocation?.id === 'cart' && !cartVisitorEventSeen && (
+            <button
+              type="button"
+              onClick={onTriggerCuriousVisitor}
+              className="min-h-[44px] border-2 border-[#4A2E1E] bg-[#FFF0C9]/95 px-2.5 py-1.5 font-pixel text-xs font-bold text-[#241710] shadow-[3px_3px_0_#110C09] active:translate-y-0.5 hover:bg-[#FFE39A]"
+            >
+              💬 Khách tò mò
+            </button>
+          )}
 
+          {/* Nút Tương tác tròn to 72px trên điện thoại */}
+          <button
+            type="button"
+            onClick={onInteract}
+            aria-label={interactActionLabel}
+            className={`sm:hidden flex h-[72px] w-[72px] flex-col items-center justify-center rounded-full border-[3px] px-1 text-center font-pixel shadow-[3px_3px_0_#110C09] transition-all active:scale-95 ${
+              nearbyLocation
+                ? 'border-[#4A2E1E] bg-[#FFD15C] text-[#241710] ring-2 ring-[#FFF8E7]/70'
+                : 'border-[#4A2E1E] bg-[#3A281E]/88 text-[#F2DCAD]/85'
+            }`}
+          >
+            <span className="text-[11px] font-extrabold leading-tight line-clamp-2">
+              {interactActionLabel}
+            </span>
+          </button>
+
+          {/* Nút Tương tác + Thanh 4 công cụ cho Tablet/Laptop */}
+          <div className="hidden sm:flex flex-col items-end gap-1.5">
             <button
               type="button"
               onClick={onInteract}
@@ -532,55 +646,57 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
                   : 'border-[#4A2E1E] bg-[#3A281E]/85 text-[#F2DCAD]/85 hover:bg-[#4B3427]'
               }`}
             >
-              <span className="grid h-6 w-6 place-items-center border border-[#4A2E1E] bg-[#FFF8E7] text-xs font-black text-[#241710]">
-                E
-              </span>
-              <span className="flex flex-col items-start leading-tight">
-                <span className="max-w-[140px] truncate">
-                  {nearbyLocation ? nearbyLocation.name : 'Tương tác'}
+              {hasFinePointerOrKeyboard && (
+                <span className="grid h-6 w-6 place-items-center border border-[#4A2E1E] bg-[#FFF8E7] text-xs font-black text-[#241710]">
+                  E
                 </span>
-                {nearbyLocation && (
+              )}
+              <span className="flex flex-col items-start leading-tight">
+                <span className="max-w-[170px] truncate">
+                  {nearbyLocation ? `${interactActionLabel} · ${getHubLocationDisplayName(nearbyLocation.id)}` : 'Tương tác'}
+                </span>
+                {nearbyLocation && hasFinePointerOrKeyboard && (
                   <span className="text-[9px] font-semibold text-[#5C3A23]">
-                    Chạm E để tương tác
+                    Nhấn E để tương tác
                   </span>
                 )}
               </span>
             </button>
-          </div>
 
-          <nav
-            aria-label="Thanh công cụ khu phố"
-            className="grid grid-cols-4 gap-1.5 border-2 border-[#4A2E1E] bg-[#261B15]/82 p-1 shadow-[3px_3px_0_#110C09] backdrop-blur-[2px]"
-          >
-            {(
-              [
-                { id: 'MAP', label: 'Bản đồ' },
-                { id: 'BAG', label: 'Túi đồ' },
-                { id: 'JOURNAL', label: 'Nhiệm vụ' },
-                { id: 'PHONE', label: 'Điện thoại' },
-              ] as const
-            ).map((item) => {
-              const active = worldPanel === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onChangePanel(active ? null : item.id)}
-                  className={`flex min-h-[44px] min-w-[54px] flex-col items-center justify-center gap-0.5 border-2 px-1.5 py-1 transition-transform active:translate-y-0.5 sm:min-w-[66px] ${
-                    active
-                      ? 'border-[#FFD15C] bg-[#8D5A36] text-[#FFF8E7]'
-                      : 'border-[#5C3E2A] bg-[#3B2B22]/90 text-[#F2DCAD] hover:bg-[#4D382B]'
-                  }`}
-                >
-                  <PixelTabIcon tab={item.id} />
-                  <span className="font-pixel text-[10px] font-bold leading-none whitespace-nowrap">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+            <nav
+              aria-label="Thanh công cụ khu phố"
+              className="grid grid-cols-4 gap-1.5 border-2 border-[#4A2E1E] bg-[#261B15]/82 p-1 shadow-[3px_3px_0_#110C09] backdrop-blur-[2px]"
+            >
+              {(
+                [
+                  { id: 'MAP', label: 'Bản đồ' },
+                  { id: 'BAG', label: 'Túi đồ' },
+                  { id: 'JOURNAL', label: 'Nhiệm vụ' },
+                  { id: 'PHONE', label: 'Điện thoại' },
+                ] as const
+              ).map((item) => {
+                const active = worldPanel === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangePanel(active ? null : item.id)}
+                    className={`flex min-h-[44px] min-w-[66px] flex-col items-center justify-center gap-0.5 border-2 px-1.5 py-1 transition-transform active:translate-y-0.5 ${
+                      active
+                        ? 'border-[#FFD15C] bg-[#8D5A36] text-[#FFF8E7]'
+                        : 'border-[#5C3E2A] bg-[#3B2B22]/90 text-[#F2DCAD] hover:bg-[#4D382B]'
+                    }`}
+                  >
+                    <PixelTabIcon tab={item.id} />
+                    <span className="font-pixel text-[10px] font-bold leading-none whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
         </div>
       </div>
 
@@ -672,7 +788,7 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-pixel text-xs font-bold text-[#FFF2D1]">
-                              {loc.name}
+                              {getHubLocationDisplayName(loc.id)}
                             </span>
                             <span className="text-[10px] font-semibold text-[#9EE4A8]">
                               {isNear ? 'Đang ở gần' : `${dirHint} (${Math.round(dist)}m)`}
@@ -801,7 +917,7 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
                         <span className="font-bold text-white">{NEIGHBORHOOD_HELP_QUEST.title}</span>
                         <span className="text-[10px] font-bold text-[#FFD15C]">
                           {helpQuestStatus === 'COMPLETED'
-                            ? 'Đã xong'
+                            ? 'Đã xong (+15k · 30 XP)'
                             : helpQuestStatus === 'ACCEPTED'
                               ? 'Đang làm'
                               : 'Chưa nhận'}
@@ -820,7 +936,7 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
                         <span className="font-bold text-white">{NEIGHBORHOOD_PARCEL_QUEST.title}</span>
                         <span className="text-[10px] font-bold text-[#FFD15C]">
                           {parcelQuestStatus === 'COMPLETED'
-                            ? 'Đã xong'
+                            ? 'Đã xong (+15k · 30 XP)'
                             : parcelQuestStatus === 'ACCEPTED'
                               ? 'Đang làm'
                               : 'Chưa nhận'}
@@ -834,6 +950,33 @@ export function NeighborhoodMapView(props: NeighborhoodMapViewProps) {
                             : 'Gặp Tí giao hàng để nghe lời nhờ.'}
                       </p>
                     </div>
+
+                    {NPC_MINI_QUESTS.map((mq) => {
+                      const claimed = miniQuestClaimedIds.includes(mq.id);
+                      const progress = getNpcMiniQuestProgress(mq, {
+                        ordersServed: hud.completedOrdersLifetime,
+                        perfectOrders: hud.perfectOrders,
+                        money: hud.money,
+                      });
+                      const ready = !claimed && progress >= mq.target;
+                      return (
+                        <div key={mq.id} className="border border-[#4A3022] bg-[#261B15] p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-white">{mq.title} ({mq.npcName})</span>
+                            <span className={`text-[10px] font-bold ${claimed ? 'text-[#9EE4A8]' : ready ? 'text-[#FFD15C]' : 'text-[#E6BA7A]'}`}>
+                              {claimed
+                                ? 'Đã nhận thưởng'
+                                : ready
+                                  ? `Gặp ${mq.npcName} nhận thưởng!`
+                                  : `${progress.toLocaleString('vi-VN')}/${mq.target.toLocaleString('vi-VN')} ${mq.unitLabel}`}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-[#E8CFA0]">
+                            {mq.description} (Thưởng: {mq.rewardMoney.toLocaleString('vi-VN')}đ + {mq.rewardXp} XP)
+                          </p>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}

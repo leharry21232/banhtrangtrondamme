@@ -8,9 +8,10 @@ export interface Rect {
   h: number;
 }
 
-export const MOBILE_MIN_TAP = 48;
+// Kích thước chuẩn tối thiểu cho thao tác chạm trên điện thoại (>= 44x44px)
+export const MOBILE_MIN_TAP = 44;
 export const MOBILE_TRAY_H = 56;
-export const MOBILE_PRIMARY_H = 56;
+export const MOBILE_PRIMARY_H = 54;
 export const MOBILE_UNDO_SIZE = 48;
 export const MOBILE_STEP_BAR_H = 30;
 export const MOBILE_SIDE_PAD = 12;
@@ -19,11 +20,14 @@ export interface PrepLayout {
   width: number;
   mobileHubBottom: number;
   isCompact: boolean;
+  isPhonePortrait: boolean;
+  isTablet: boolean;
   isHubLandscape: boolean;
   height: number;
   counterY: number;
   customerX: number;
   customerY: number;
+  customerScale: number;
   bubbleRect: Rect;
   stepBarRect?: Rect;
   waitingZoneRect?: Rect;
@@ -65,11 +69,12 @@ export function pointInRect(px: number, py: number, r: Rect): boolean {
 }
 
 export function getActiveCustomerRect(layout: PrepLayout): Rect {
+  const s = layout.customerScale || 1;
   return {
-    x: layout.customerX - 48,
-    y: layout.customerY - 115,
-    w: 96,
-    h: 118,
+    x: layout.customerX - 48 * s,
+    y: layout.customerY - 115 * s,
+    w: 96 * s,
+    h: 118 * s,
   };
 }
 
@@ -87,8 +92,10 @@ export function getWaitingCustomerRects(layout: PrepLayout, count: number): Rect
     }
     return rects;
   }
+  const maxSceneW = Math.max(1, Math.min(layout.width - (layout.isCompact ? 12 : 36), 1140));
+  const sceneRight = (layout.width + maxSceneW) * 0.5;
   for (let i = 0; i < count; i++) {
-    const wx = Math.min(layout.width - 70, layout.bubbleRect.x + layout.bubbleRect.w + 48 + i * 74);
+    const wx = Math.min(sceneRight - 72, layout.bubbleRect.x + layout.bubbleRect.w + 46 + i * 72);
     rects.push({
       x: wx - 30,
       y: layout.counterY - 96,
@@ -101,10 +108,10 @@ export function getWaitingCustomerRects(layout: PrepLayout, count: number): Rect
 
 export function getAppeaseActiveRect(layout: PrepLayout): Rect {
   return {
-    x: Math.max(12, layout.customerX - 66),
+    x: Math.max(10, layout.customerX - 66),
     y: layout.counterY + 4,
     w: 132,
-    h: 28,
+    h: layout.isCompact ? 44 : 30,
   };
 }
 
@@ -135,16 +142,33 @@ export function getLotterySellerRect(x: number, y: number): Rect {
   };
 }
 
+/**
+ * Vị trí Cột Điện (nút Vay Nóng trên canvas):
+ * - Điện thoại dọc: thu gọn sát mép trái (x: 4, w: 32) để KHÔNG đè lên mặt khách hàng.
+ * - Tablet / Laptop: đặt gọn ở mép trái khung cảnh.
+ */
 export function getElectricPoleRect(layout: PrepLayout): Rect {
-  const poleW = layout.width >= 900 ? 64 : 50;
+  if (layout.isPhonePortrait) {
+    const poleW = layout.width < 320 ? 26 : 30;
+    const topY = Math.max(layout.mobileHubBottom + 4, layout.counterY - 122);
+    return {
+      x: 4,
+      y: topY,
+      w: poleW,
+      h: Math.max(76, layout.counterY - topY - 4),
+    };
+  }
+  const maxSceneW = Math.max(1, Math.min(layout.width - (layout.isCompact ? 12 : 36), 1140));
+  const sceneLeft = (layout.width - maxSceneW) * 0.5;
+  const poleW = layout.width >= 900 ? 60 : 46;
   const topY = layout.isCompact
-    ? Math.max(layout.mobileHubBottom + 4, layout.counterY - 140)
-    : Math.max(64, layout.counterY - 196);
+    ? Math.max(layout.mobileHubBottom + 4, layout.counterY - 132)
+    : Math.max(layout.mobileHubBottom > 0 ? layout.mobileHubBottom + 6 : 64, layout.counterY - 190);
   return {
-    x: 10,
+    x: Math.max(8, sceneLeft + 8),
     y: topY,
     w: poleW,
-    h: Math.max(84, layout.counterY - topY - 4),
+    h: Math.max(80, layout.counterY - topY - 4),
   };
 }
 
@@ -157,9 +181,9 @@ export interface FlowRhythmLayout {
 }
 
 export function getFlowLaneRects(layout: PrepLayout): FlowRhythmLayout {
-  const cw = Math.min(560, layout.width - 36);
-  const topY = layout.counterY + 52;
-  const ch = Math.max(246, layout.height - topY - 18);
+  const cw = Math.min(560, layout.width - 24);
+  const topY = layout.counterY + 46;
+  const ch = Math.max(230, layout.height - topY - 14);
   const cx = layout.width * 0.5 - cw * 0.5;
   const padH = 54;
   const hitY = topY + ch - padH - 16;
@@ -220,21 +244,20 @@ export function getQteArrowRects(w: number, h: number): Rect[] {
   }));
 }
 
+/** Chiều cao cơ bản của Mobile HUD rút gọn (Hàng 1 ~48px + thanh phụ mỏng) */
 export function getMobileHubBaseHeight(w: number, h: number): number {
   const width = Math.max(1, w);
   const height = Math.max(1, h);
-  if (height < width && height <= 520) return 74;
-  if (width <= 320 && height <= 500) return 136;
-  if (width <= 360 || height <= 600) return 138;
-  return 146;
+  if (height < width && height <= 520) return 52;
+  if (width <= 360) return 80;
+  return 84;
 }
 
-/** Resolve the canvas-safe top edge from the actual HTML hub overlay when available. */
+/** Lấy biên dưới thực tế của HTML HUD đang hiển thị trên canvas. */
 export function getReservedHubBottom(fallbackBottom: number, measuredBottom: number | null, gap = 8): number {
   if (measuredBottom === null || !Number.isFinite(measuredBottom) || measuredBottom <= 0) {
     return fallbackBottom;
   }
-  // A live DOM measurement is authoritative; the proportional value is only a fallback.
   return measuredBottom + Math.max(0, gap);
 }
 
@@ -249,102 +272,123 @@ function readVisibleGameHubBottom(): number | null {
     if (style.display === 'none' || style.visibility === 'hidden') return;
     const rect = overlay.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      // Canvas layout uses CSS pixels relative to its own top-left, not viewport coordinates.
       bottom = Math.max(bottom, rect.bottom - canvasTop);
     }
   });
   return bottom > 0 ? bottom : null;
 }
 
+/**
+ * Tính toán bố cục màn hình chế biến theo 3 điểm ngắt chuẩn:
+ * - Điện thoại dọc: width <= 600px (khu vực khách >= 35% chiều cao, nút >= 44x44px)
+ * - Máy tính bảng: 601px - 1024px
+ * - Laptop / Màn hình lớn: > 1024px (canh giữa khung làm việc tối đa 1140px)
+ * - Điện thoại xoay ngang thấp: height <= 520px (chia 2 cột khay - tô)
+ */
 export function computePrepLayout(w: number, h: number): PrepLayout {
   const insets = readSafeAreaInsets();
   const width = Math.max(1, w);
   const height = Math.max(1, h);
-  // Canvas dimensions can be device-pixel scaled, so detect the hub layout by aspect ratio,
-  // not a fixed CSS-pixel height/width threshold.
-  const isHubLandscape = width > height && width / height >= 2.1 && width <= 2400;
-  const isShortLandscape = height < width && (height <= 520 || isHubLandscape);
-  const isTinyPortrait = width <= 320 && height <= 500 && !isShortLandscape;
-  const isCompact = width < 680 || isShortLandscape;
-  const estimatedMobileHubBottom = isHubLandscape
-    ? height * 0.34 + insets.top
-    : isCompact
-      ? getMobileHubBaseHeight(width, height) + Math.max(8, insets.top) + 4
-      : 0;
-  // The hub is HTML layered over the canvas. Its real CSS-pixel bottom is the
-  // source of truth; proportional estimates alone drift at browser zoom levels.
+
+  const isShortLandscape = height < width && height <= 520;
+  const isPhonePortrait = width <= 600 && !isShortLandscape;
+  const isTablet = width > 600 && width <= 1024 && !isShortLandscape;
+  const isHubLandscape = width > height && !isShortLandscape && width <= 1024;
+  const isCompact = isPhonePortrait || isShortLandscape;
+  const isTinyPortrait = isPhonePortrait && height <= 540;
+
+  const estimatedMobileHubBottom = isCompact
+    ? getMobileHubBaseHeight(width, height) + Math.max(6, insets.top) + 4
+    : 0;
   const measuredHubBottom = readVisibleGameHubBottom();
-  const fallbackHubBottom = isCompact ? estimatedMobileHubBottom : Math.max(48, insets.top + 44);
-  // Apply the actual top HUD reservation to desktop and mobile alike. The HUD
-  // is an HTML overlay above the canvas, regardless of which responsive hub is active.
-  const safeTop = getReservedHubBottom(fallbackHubBottom, measuredHubBottom, 12);
+  const fallbackHubBottom = isCompact
+    ? estimatedMobileHubBottom
+    : isTablet || isHubLandscape
+      ? Math.max(112, insets.top + 108)
+      : Math.max(82, insets.top + 78);
+  const safeTop = getReservedHubBottom(fallbackHubBottom, measuredHubBottom, 8);
   const mobileHubBottom = isCompact ? safeTop : 0;
-  const safeBottom = Math.max(10, insets.bottom + 8);
-  const counterY = isHubLandscape
-    ? Math.min(height - 24, height * 0.84)
-    : isShortLandscape
-      ? safeTop + 90
-    : isCompact
-      ? safeTop + 148
-      : Math.max(safeTop + 150, Math.min(height * 0.38, 280));
+  const safeBottom = Math.max(8, insets.bottom + 6);
 
-  const maxSceneW = Math.max(1, Math.min(width - (isCompact ? 12 : 24), 1080));
+  // Khu vực khách hàng trên điện thoại dọc luôn >= 35% chiều cao màn hình
+  const counterY = isShortLandscape
+    ? Math.min(height * 0.44, safeTop + 92)
+    : isPhonePortrait
+      ? Math.max(safeTop + Math.max(124, Math.round(height * 0.24)), Math.round(height * 0.37))
+      : isTablet
+        ? Math.max(safeTop + 150, Math.round(height * 0.36))
+        : Math.max(safeTop + 155, Math.min(height * 0.37, 290));
+
+  const maxSceneW = Math.max(1, Math.min(width - (isCompact ? 12 : 36), 1140));
   const sceneLeft = (width - maxSceneW) * 0.5;
-  const customerX = isCompact
-    ? Math.max(38, Math.min(58, width * 0.14))
-    : sceneLeft + Math.min(130, maxSceneW * 0.16);
-  const customerY = counterY - 6;
 
-  const bubbleX = isCompact ? customerX + 44 : customerX + 90;
-  const queueReserve = width >= 860 ? 185 : isCompact ? 8 : 110;
-  const bubbleW = isCompact
-    ? Math.max(1, Math.min(width - bubbleX - 10 - insets.right, width * 0.72))
-    : Math.max(220, Math.min(580, sceneLeft + maxSceneW - bubbleX - queueReserve));
-  // Keep the white order card clearly separated from the fixed top hub.
-  const bubbleY = safeTop + (isHubLandscape ? 14 : 4);
-  const availableBubbleH = Math.max(76, counterY - bubbleY - 10);
-  const bubbleH = isHubLandscape
-    ? Math.min(availableBubbleH, Math.max(88, height * 0.34))
-    : availableBubbleH;
+  // Đặt khách cách biệt hoàn toàn với Cột Điện (pole bên trái) để không bị che mặt
+  const customerScale = isPhonePortrait ? (width <= 375 ? 0.74 : 0.8) : isShortLandscape ? 0.72 : 1;
+  const customerX = isPhonePortrait
+    ? width < 320
+      ? 68
+      : Math.max(76, Math.min(88, Math.round(width * 0.2)))
+    : isShortLandscape
+      ? Math.max(62, Math.min(88, Math.round(width * 0.11)))
+      : sceneLeft + Math.min(148, maxSceneW * 0.16);
+  const customerY = isPhonePortrait ? counterY - 22 : counterY - 6;
 
-  const workTop = counterY + 14;
-  const btnH = isCompact ? Math.max(42, Math.min(50, height * 0.07)) : 50;
-  const btnY = Math.max(workTop + 64, height - safeBottom - btnH - 8);
+  // Bong bóng đơn hàng nằm bên phải khách, tuyệt đối không che mặt khách
+  const bubbleX = isPhonePortrait
+    ? Math.round(customerX + Math.ceil(48 * customerScale) + 4)
+    : isShortLandscape
+      ? Math.round(customerX + 46)
+      : Math.round(customerX + 92);
+  const queueReserve = width >= 960 ? 220 : isCompact ? 8 : 130;
+  const bubbleW = isPhonePortrait
+    ? Math.max(1, width - bubbleX - 8 - insets.right)
+    : isShortLandscape
+      ? Math.max(160, Math.min(width - bubbleX - 10 - insets.right, width * 0.54))
+      : Math.max(240, Math.min(540, sceneLeft + maxSceneW - bubbleX - queueReserve));
+  const bubbleY = safeTop + 4;
+  const availableBubbleH = Math.max(76, counterY - bubbleY - 8);
+  const bubbleH = isCompact ? availableBubbleH : Math.min(188, availableBubbleH);
+
+  const workTop = counterY + 12;
+  const btnH = isShortLandscape ? 44 : isCompact ? MOBILE_PRIMARY_H : 50;
+  const btnY = Math.max(workTop + 60, height - safeBottom - btnH - 6);
   const workH = Math.max(1, btnY - workTop);
 
-  // Reserve a dedicated vertical slot between the step header and the action
-  // buttons. The board scales down when a phone is short instead of overflowing.
-  const boardTop = workTop + (isCompact ? 10 : 24);
-  const boardBottom = btnY - (isCompact ? 14 : 24);
+  const boardTop = workTop + (isCompact ? 8 : 24);
+  const boardBottom = btnY - (isCompact ? 10 : 22);
   const boardSlotH = Math.max(1, boardBottom - boardTop);
   const boardRadius = isCompact
     ? Math.max(1, Math.min(126, (width - 28) / 2.6, boardSlotH / 2.08))
-    : Math.max(1, Math.min(144, (boardSlotH / 2.08), maxSceneW * 0.18));
+    : Math.max(1, Math.min(146, boardSlotH / 2.08, maxSceneW * 0.18));
   const boardCenterX = width * 0.5;
   const boardCenterY = boardTop + boardSlotH * 0.5;
 
-  const bowlCenterX = isShortLandscape ? Math.min(150, width * 0.22) : width * 0.5;
+  const bowlCenterX = isShortLandscape ? Math.min(148, width * 0.22) : width * 0.5;
   const bowlRadius = isTinyPortrait
-    ? Math.max(18, Math.min(32, Math.min(workH * 0.2, (width - 32) * 0.16)))
+    ? Math.max(20, Math.min(44, Math.min(workH * 0.2, (width - 32) * 0.16)))
     : isShortLandscape
-      ? Math.max(18, Math.min(32, Math.min(workH * 0.22, (width - 32) * 0.16)))
+      ? Math.max(22, Math.min(42, Math.min(workH * 0.25, (width - 32) * 0.14)))
       : isCompact
         ? Math.max(42, Math.min(86, Math.min(workH * 0.2, (width - 32) * 0.22)))
-        : Math.max(64, Math.min(124, Math.min(workH * 0.3, maxSceneW * 0.16)));
+        : Math.max(66, Math.min(126, Math.min(workH * 0.3, maxSceneW * 0.16)));
   const bowlCenterY = isTinyPortrait
-    ? workTop + Math.min(14, workH * 0.12)
+    ? workTop + Math.min(18, workH * 0.14)
     : isShortLandscape
-      ? workTop + workH * 0.5
+      ? workTop + workH * 0.48
       : isCompact
         ? Math.min(boardTop + bowlRadius + 12, workTop + Math.min(workH * 0.25, 118))
-        : workTop + workH * 0.42;
+        : workTop + workH * 0.43;
 
   const matW = isShortLandscape
-    ? Math.min(170, Math.max(120, bowlRadius * 3.4))
-    : isCompact ? Math.max(1, Math.min(width - 24, 260)) : Math.min(320, bowlRadius * 2.55);
+    ? Math.min(170, Math.max(120, bowlRadius * 3.2))
+    : isCompact
+      ? Math.max(1, Math.min(width - 24, 280))
+      : Math.min(340, bowlRadius * 2.55);
   const matH = isShortLandscape
-    ? Math.min(120, Math.max(56, workH * 0.82))
-    : isCompact ? Math.min(132, workH * 0.28) : Math.min(230, workH * 0.56);
+    ? Math.min(116, Math.max(58, workH * 0.78))
+    : isCompact
+      ? Math.min(132, workH * 0.28)
+      : Math.min(230, workH * 0.56);
   const matRect: Rect = {
     x: bowlCenterX - matW * 0.5,
     y: bowlCenterY - matH * 0.5,
@@ -360,8 +404,6 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     w: rollW,
     h: rollH,
   };
-  // The visual cutting board must fit the viewport including its comic shadow.
-  // The rice-paper polygon keeps its existing rollRect dimensions and hit-testing.
   const cuonBoardW = isCompact
     ? Math.min(width - 24, Math.max(rollW + 84, boardRadius * 2.85))
     : Math.max(rollW + 84, boardRadius * 2.85);
@@ -372,9 +414,9 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     h: boardRadius * 2.05,
   };
 
+  // Sắp xếp khay topping: Laptop/Tablet đặt đối xứng 2 bên tô/mành tre; điện thoại ngang chia 2 cột
   const trayRects = {} as Record<ToppingId, Rect>;
   if (isShortLandscape) {
-    // Landscape phones use a side-by-side prep area: bowl on the left, ingredients on the right.
     const cols = 4;
     const gapX = 5;
     const gapY = 4;
@@ -382,7 +424,7 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     const rightPad = Math.max(8, insets.right + 6);
     const trayW = Math.max(1, Math.floor((width - sidePad - rightPad - gapX * (cols - 1)) / cols));
     const trayStartY = workTop + 2;
-    const trayH = Math.max(24, Math.min(36, (btnY - trayStartY - gapY - 8) / 2));
+    const trayH = Math.max(28, Math.min(44, (btnY - trayStartY - gapY - 8) / 2));
     TOPPINGS.forEach((t, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
@@ -393,36 +435,14 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
         h: trayH,
       };
     });
-  } else if (isCompact) {
-    const cols = 4;
-    const gapX = 5;
-    const gapY = isTinyPortrait || width <= 340 ? 4 : 6;
-    const sidePad = Math.max(8, insets.left + 6);
-    const trayW = Math.max(1, Math.floor((width - sidePad * 2 - gapX * (cols - 1)) / cols));
-    const trayH = isTinyPortrait
-      ? Math.max(28, Math.min(34, (btnY - (bowlCenterY + bowlRadius + 2) - 6) / 2))
-      : Math.max(34, Math.min(54, (btnY - (bowlCenterY + bowlRadius + 12)) / 2.25));
-    const gridStartY = isTinyPortrait
-      ? Math.max(bowlCenterY + bowlRadius + 2, btnY - trayH * 2 - gapY - 4)
-      : Math.max(bowlCenterY + bowlRadius + 8, btnY - trayH * 2 - gapY - 10);
-    TOPPINGS.forEach((t, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      trayRects[t.id] = {
-        x: sidePad + col * (trayW + gapX),
-        y: gridStartY + row * (trayH + gapY),
-        w: trayW,
-        h: trayH,
-      };
-    });
-  } else {
-    const trayW = Math.max(96, Math.min(170, (maxSceneW - bowlRadius * 2 - 72) * 0.46));
-    const trayH = Math.max(40, Math.min(64, (workH - 84) / 4.4));
+  } else if (!isPhonePortrait) {
+    const trayW = Math.max(104, Math.min(188, (maxSceneW - Math.max(bowlRadius * 2, matW) - 80) * 0.48));
+    const trayH = Math.max(46, Math.min(64, (workH - 80) / 4.4));
     const trayGapY = 8;
     const totalTrayH = trayH * 4 + trayGapY * 3;
-    const trayStartY = Math.max(workTop + 40, bowlCenterY - totalTrayH * 0.5 - 6);
-    const leftTrayX = Math.max(8, bowlCenterX - Math.max(bowlRadius, matW * 0.5) - 20 - trayW);
-    const rightTrayX = Math.min(width - trayW - 8, bowlCenterX + Math.max(bowlRadius, matW * 0.5) + 20);
+    const trayStartY = Math.max(workTop + 36, bowlCenterY - totalTrayH * 0.5 - 6);
+    const leftTrayX = Math.max(sceneLeft + 8, bowlCenterX - Math.max(bowlRadius, matW * 0.5) - 22 - trayW);
+    const rightTrayX = Math.min(sceneLeft + maxSceneW - trayW - 8, bowlCenterX + Math.max(bowlRadius, matW * 0.5) + 22);
     TOPPINGS.forEach((t, idx) => {
       const isLeft = idx < 4;
       const row = idx % 4;
@@ -437,13 +457,13 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
 
   const gapBtns = isCompact ? 8 : 16;
   const availableBtnW = Math.max(1, width - (isCompact ? 24 : 48) - gapBtns);
-  const secW = isCompact ? Math.min(116, availableBtnW * 0.36) : 132;
+  const secW = isCompact ? Math.min(116, availableBtnW * 0.34) : 136;
   const btnW = isCompact
     ? Math.max(1, Math.min(256, availableBtnW - secW))
-    : Math.min(256, maxSceneW * 0.38);
+    : Math.min(264, maxSceneW * 0.36);
   const totalBtnsW = secW + gapBtns + btnW;
   const secondaryBtn: Rect = {
-    x: isCompact ? (width - totalBtnsW) * 0.5 : width * 0.5 - btnW * 0.5 + 72 - 148,
+    x: isCompact ? (width - totalBtnsW) * 0.5 : width * 0.5 - btnW * 0.5 + 72 - 152,
     y: btnY,
     w: secW,
     h: btnH,
@@ -455,13 +475,13 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     h: btnH,
   };
 
-  const limeHoldW = isCompact ? Math.min(122, Math.floor(width * 0.33)) : 144;
+  const limeHoldW = isCompact ? Math.min(126, Math.floor(width * 0.34)) : 150;
   const gapHold = isCompact ? 8 : 18;
-  const barW = isCompact ? Math.max(1, width - limeHoldW - gapHold - 24) : Math.min(340, maxSceneW * 0.48);
-  const barH = isShortLandscape ? 14 : isTinyPortrait ? 18 : 26;
-  const holdH = isShortLandscape ? 26 : isTinyPortrait ? 34 : isCompact ? 48 : 58;
-  const seasonGap = isShortLandscape ? 4 : isTinyPortrait ? 6 : 16;
-  const seasonStartY = isShortLandscape ? workTop + 2 : isTinyPortrait ? workTop + 6 : isCompact ? workTop + 24 : bowlCenterY - 56;
+  const barW = isCompact ? Math.max(1, width - limeHoldW - gapHold - 24) : Math.min(350, maxSceneW * 0.48);
+  const barH = isShortLandscape ? 16 : 26;
+  const holdH = isShortLandscape ? 32 : 58;
+  const seasonGap = isShortLandscape ? 6 : 16;
+  const seasonStartY = isShortLandscape ? workTop + 4 : bowlCenterY - 56;
   const seasonLeftX = width * 0.5 - (limeHoldW + gapHold + barW) * 0.5;
   const limeHoldRect: Rect = { x: seasonLeftX, y: seasonStartY, w: limeHoldW, h: holdH };
   const limeBarRect: Rect = { x: seasonLeftX + limeHoldW + gapHold, y: seasonStartY + (holdH - barH) * 0.5, w: barW, h: barH };
@@ -469,13 +489,17 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
   const chiliBarRect: Rect = { x: seasonLeftX + limeHoldW + gapHold, y: seasonStartY + holdH + seasonGap + (holdH - barH) * 0.5, w: barW, h: barH };
 
   const shakeBtnW = isCompact ? Math.max(1, Math.min(264, width - 24)) : 276;
-  const shakeBtn: Rect = { x: (width - shakeBtnW) * 0.5, y: btnY - 58, w: shakeBtnW, h: 48 };
-  const rollBtnW = isCompact ? Math.max(1, Math.min(250, width - 24)) : 250;
+  const shakeBtn: Rect = { x: (width - shakeBtnW) * 0.5, y: btnY - 56, w: shakeBtnW, h: 48 };
+  const rollBtnW = isCompact ? Math.max(1, Math.min(250, width - 24)) : 260;
   const rollBtn: Rect = { x: (width - rollBtnW) * 0.5, y: btnY, w: rollBtnW, h: 48 };
 
-  if (isCompact && !isShortLandscape) {
+  // Bố cục riêng cho Điện thoại dọc (<= 600px):
+  // - Thanh bước 1/4 gọn bên dưới quầy
+  // - Khay topping >= 48x48px bấm bằng ngón tay cái
+  // - Nút chính & hoàn tác luôn hiển thị rõ dưới cùng, không bao giờ cắt chữ
+  if (isPhonePortrait) {
     const portraitBtnH = MOBILE_PRIMARY_H;
-    const portraitBtnY = Math.max(counterY + MOBILE_STEP_BAR_H + 16, height - safeBottom - portraitBtnH - 8);
+    const portraitBtnY = Math.max(counterY + MOBILE_STEP_BAR_H + 14, height - safeBottom - portraitBtnH - 6);
     const stepBarRect: Rect = {
       x: MOBILE_SIDE_PAD,
       y: counterY + 6,
@@ -483,18 +507,16 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
       h: MOBILE_STEP_BAR_H,
     };
 
-    const portraitBubbleW = Math.max(1, width - bubbleX - MOBILE_SIDE_PAD - insets.right);
-    const portraitBubbleH = isTinyPortrait
-      ? Math.max(120, counterY - bubbleY - 10)
-      : Math.max(120, counterY - bubbleY - 30);
+    const portraitBubbleW = Math.max(1, width - bubbleX - 8 - insets.right);
+    const portraitBubbleH = Math.max(82, counterY - bubbleY - 26);
     const waitingZoneRect: Rect = {
       x: bubbleX,
       y: bubbleY + portraitBubbleH + 2,
-      w: Math.max(1, width - bubbleX - MOBILE_SIDE_PAD - insets.right),
+      w: portraitBubbleW,
       h: Math.max(20, counterY - (bubbleY + portraitBubbleH) - 2),
     };
 
-    const portraitSecSize = isTinyPortrait ? Math.min(MOBILE_UNDO_SIZE, Math.floor((width - 24) * 0.34)) : MOBILE_UNDO_SIZE;
+    const portraitSecSize = MOBILE_UNDO_SIZE;
     const portraitSecBtn: Rect = {
       x: MOBILE_SIDE_PAD,
       y: portraitBtnY + (portraitBtnH - portraitSecSize) * 0.5,
@@ -510,13 +532,12 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
 
     const portraitTrayRects = {} as Record<ToppingId, Rect>;
     const cols = 4;
-    const gapX = isTinyPortrait ? 5 : 6;
-    const gapY = isTinyPortrait ? 4 : 6;
+    const gapX = 6;
+    const gapY = height <= 660 ? 5 : 6;
     const sidePad = Math.max(MOBILE_SIDE_PAD, insets.left + 6);
-    const portraitTrayW = Math.max(1, Math.floor((width - sidePad * 2 - gapX * (cols - 1)) / cols));
-    const portraitTrayH = isTinyPortrait || height < 600
-      ? Math.max(28, Math.min(MOBILE_TRAY_H, Math.floor((portraitBtnY - (stepBarRect.y + stepBarRect.h + 28) - gapY - 8) / 2)))
-      : MOBILE_TRAY_H;
+    const portraitTrayW = Math.max(44, Math.floor((width - sidePad * 2 - gapX * (cols - 1)) / cols));
+    const maxAvailTrayH = Math.floor((portraitBtnY - (stepBarRect.y + stepBarRect.h + 18) - gapY - 8) / 2);
+    const portraitTrayH = Math.max(46, Math.min(MOBILE_TRAY_H, maxAvailTrayH));
     const gridStartY = portraitBtnY - 8 - (portraitTrayH * 2 + gapY);
     TOPPINGS.forEach((t, idx) => {
       const col = idx % cols;
@@ -529,7 +550,7 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
       };
     });
 
-    const pBoardTop = stepBarRect.y + stepBarRect.h + 8;
+    const pBoardTop = stepBarRect.y + stepBarRect.h + 6;
     const pBoardBottom = Math.max(pBoardTop + 24, gridStartY - 8);
     const pBoardSlotH = Math.max(24, pBoardBottom - pBoardTop);
     const pBoardRadius = Math.max(1, Math.min(126, (width - 28) / 2.6, pBoardSlotH / 2.08));
@@ -537,10 +558,10 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     const pBoardCenterY = pBoardTop + pBoardSlotH * 0.5;
     const pBowlCenterX = width * 0.5;
     const pBowlCenterY = pBoardCenterY;
-    const pBowlRadius = Math.max(18, Math.min(86, pBoardSlotH * 0.44, (width - 32) * 0.22));
+    const pBowlRadius = Math.max(22, Math.min(86, pBoardSlotH * 0.44, (width - 32) * 0.22));
 
     const pMatW = Math.max(1, Math.min(width - 24, 280));
-    const pMatH = Math.max(36, Math.min(136, pBoardSlotH - 4));
+    const pMatH = Math.max(40, Math.min(136, pBoardSlotH - 4));
     const pMatRect: Rect = {
       x: pBowlCenterX - pMatW * 0.5,
       y: pBowlCenterY - pMatH * 0.5,
@@ -564,27 +585,27 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
       h: pBoardRadius * 2.05,
     };
 
-    const seasonStartY = stepBarRect.y + stepBarRect.h + 8;
-    const availSeasonH = Math.max(40, portraitBtnY - 8 - seasonStartY);
+    const seasonStartY2 = stepBarRect.y + stepBarRect.h + 8;
+    const availSeasonH = Math.max(60, portraitBtnY - 8 - seasonStartY2);
     const seasonHoldW = Math.max(1, width - MOBILE_SIDE_PAD * 2);
-    const canFullSeason = availSeasonH >= 178;
-    const sBarGap = canFullSeason ? 4 : 2;
-    const sGroupGap = canFullSeason ? 10 : 4;
+    const canFullSeason = availSeasonH >= 188;
+    const sBarGap = canFullSeason ? 5 : 3;
+    const sGroupGap = canFullSeason ? 10 : 6;
     const sBarH = canFullSeason
       ? 24
-      : Math.max(10, Math.floor((availSeasonH - sBarGap * 2 - sGroupGap) * 0.28));
+      : Math.max(16, Math.floor((availSeasonH - sBarGap * 2 - sGroupGap) * 0.24));
     const sHoldH = canFullSeason
       ? 56
-      : Math.max(14, Math.floor((availSeasonH - sBarGap * 2 - sGroupGap - sBarH * 2) * 0.5));
+      : Math.max(44, Math.floor((availSeasonH - sBarGap * 2 - sGroupGap - sBarH * 2) * 0.5));
 
-    const pLimeHoldRect: Rect = { x: MOBILE_SIDE_PAD, y: seasonStartY, w: seasonHoldW, h: sHoldH };
-    const pLimeBarRect: Rect = { x: MOBILE_SIDE_PAD, y: seasonStartY + sHoldH + sBarGap, w: seasonHoldW, h: sBarH };
+    const pLimeHoldRect: Rect = { x: MOBILE_SIDE_PAD, y: seasonStartY2, w: seasonHoldW, h: sHoldH };
+    const pLimeBarRect: Rect = { x: MOBILE_SIDE_PAD, y: seasonStartY2 + sHoldH + sBarGap, w: seasonHoldW, h: sBarH };
     const pChiliHoldY = pLimeBarRect.y + sBarH + sGroupGap;
     const pChiliHoldRect: Rect = { x: MOBILE_SIDE_PAD, y: pChiliHoldY, w: seasonHoldW, h: sHoldH };
     const pChiliBarRect: Rect = { x: MOBILE_SIDE_PAD, y: pChiliHoldY + sHoldH + sBarGap, w: seasonHoldW, h: sBarH };
 
     const pShakeBtnW = Math.max(1, width - MOBILE_SIDE_PAD * 2);
-    const pShakeBtn: Rect = { x: MOBILE_SIDE_PAD, y: portraitBtnY - 58, w: pShakeBtnW, h: 48 };
+    const pShakeBtn: Rect = { x: MOBILE_SIDE_PAD, y: portraitBtnY - 56, w: pShakeBtnW, h: 48 };
     const pRollBtn: Rect = { x: MOBILE_SIDE_PAD, y: portraitBtnY, w: Math.max(1, width - MOBILE_SIDE_PAD * 2), h: MOBILE_PRIMARY_H };
 
     return {
@@ -592,10 +613,13 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
       height,
       mobileHubBottom,
       isCompact,
+      isPhonePortrait,
+      isTablet,
       isHubLandscape,
       counterY,
       customerX,
       customerY,
+      customerScale,
       bubbleRect: { x: bubbleX, y: bubbleY, w: portraitBubbleW, h: portraitBubbleH },
       stepBarRect,
       waitingZoneRect,
@@ -625,10 +649,13 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     height,
     mobileHubBottom,
     isCompact,
+    isPhonePortrait,
+    isTablet,
     isHubLandscape,
     counterY,
     customerX,
     customerY,
+    customerScale,
     bubbleRect: { x: bubbleX, y: bubbleY, w: bubbleW, h: bubbleH },
     boardCenterX,
     boardCenterY,
@@ -650,10 +677,11 @@ export function computePrepLayout(w: number, h: number): PrepLayout {
     rollBtn,
   };
 }
+
 export function getToppingRemoveRect(layout: PrepLayout, id: ToppingId): Rect {
   const tray = layout.trayRects[id];
   if (layout.isCompact && tray.h >= MOBILE_MIN_TAP) {
-    const size = 32;
+    const size = 28;
     return {
       x: tray.x + tray.w - size - 2,
       y: tray.y + 2,
@@ -673,7 +701,6 @@ export function getToppingRemoveRect(layout: PrepLayout, id: ToppingId): Rect {
 export function getToppingUndoRect(layout: PrepLayout): Rect {
   const centeredPrimaryX = layout.width * 0.5 - layout.primaryBtn.w * 0.5;
   if (layout.isCompact) {
-    // On phones, keep undo in the left slot and the primary action in the right slot.
     return { ...layout.secondaryBtn };
   }
   return {
@@ -685,7 +712,7 @@ export function getToppingUndoRect(layout: PrepLayout): Rect {
 
 export function computeRaidLayout(w: number, h: number): RaidLayout {
   const insets = readSafeAreaInsets();
-  const isPortrait = w < 680;
+  const isPortrait = w <= 600;
   const safeBottom = Math.max(14, insets.bottom + 10);
   const laneCount = 4;
   const roadW = isPortrait ? Math.min(400, w - 24) : Math.min(560, Math.max(320, w * 0.54));

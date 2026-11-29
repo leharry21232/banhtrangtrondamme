@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeVendorLocation, canUseWorldActivity, findNearbyWorldActivity, findNearbyWorldLocation, getVendorLocation, isSystemUnlocked, isWorldPositionWalkable, moveWorldPlayer, VENDOR_LOCATIONS, WORLD_ACTIVITIES, WORLD_INTERACTABLES, WORLD_WALKABLE_BOUNDS, WORLD_LANDMARKS, PEDESTRIAN_ROUTES, getNeighborhoodEvent, getNeighborhoodDialogue, isNeighborhoodDialogueLocationId, CURIOUS_CART_VISITOR_EVENT, getNeighborhoodHelpQuestAction, NEIGHBORHOOD_HELP_QUEST, getNeighborhoodParcelQuestAction, NEIGHBORHOOD_PARCEL_QUEST, getWorldMovementDelta, WORLD_PLAYER_SPEED, type WorldInteractable } from './world';
+import { canChangeVendorLocation, canUseWorldActivity, findNearbyWorldActivity, findNearbyWorldLocation, getHubInteractActionLabel, getHubLocationDisplayName, getNpcMiniQuestProgress, getVendorLocation, isSystemUnlocked, isWorldPositionWalkable, moveWorldPlayer, NPC_MINI_QUESTS, VENDOR_LOCATIONS, VENDOR_MAP_SPOTS, WORLD_ACTIVITIES, WORLD_INTERACTABLES, WORLD_WALKABLE_BOUNDS, WORLD_LANDMARKS, PEDESTRIAN_ROUTES, getNeighborhoodEvent, getNeighborhoodDialogue, isNeighborhoodDialogueLocationId, CURIOUS_CART_VISITOR_EVENT, getNeighborhoodHelpQuestAction, NEIGHBORHOOD_HELP_QUEST, getNeighborhoodParcelQuestAction, NEIGHBORHOOD_PARCEL_QUEST, getWorldMovementDelta, WORLD_PLAYER_SPEED, type WorldInteractable } from './world';
 
 test('all five vendor locations have distinct grounded costs and valid multipliers', () => {
   assert.equal(VENDOR_LOCATIONS.length, 5);
@@ -327,4 +327,48 @@ test('all neighborhood NPC interaction anchors stay within the sidewalk walkable
     assert.ok(npc.y >= WORLD_WALKABLE_BOUNDS.minY, `${npc.name} is above the sidewalk band`);
     assert.ok(npc.y <= WORLD_WALKABLE_BOUNDS.maxY, `${npc.name} is below the sidewalk band`);
   }
+});
+
+test('hub display names and action labels reflect upgraded Saigon street shops and level locks', () => {
+  assert.equal(getHubLocationDisplayName('grocery'), 'Tạp Hóa Dì Ba – Xưởng Nâng Cấp');
+  assert.equal(getHubLocationDisplayName('cart'), 'Sạp Bánh Tráng');
+  assert.equal(getHubInteractActionLabel('cart', 1), 'Vào sạp');
+  assert.equal(getHubInteractActionLabel('grocery', 1), 'Mua nâng cấp');
+  assert.equal(getHubInteractActionLabel('snack_shop', 1), 'Mua nguyên liệu');
+  assert.equal(getHubInteractActionLabel('drink_stall', 1), 'Mua buff ngày');
+  assert.equal(getHubInteractActionLabel('market_stall', 1), 'Mở ở Cấp 8');
+  assert.equal(getHubInteractActionLabel('market_stall', 8), 'Vào Sạp Chợ');
+});
+
+test('vendor map spots cover 4 progression tiers starting with Vỉa hè đầu ngõ', () => {
+  assert.equal(VENDOR_MAP_SPOTS.length, 4);
+  assert.deepEqual(
+    VENDOR_MAP_SPOTS.map((s) => ({ id: s.id, level: s.unlockLevel, implemented: s.implemented })),
+    [
+      { id: 'VIA_HE_DAU_NGO', level: 1, implemented: true },
+      { id: 'CONG_TRUONG', level: 3, implemented: false },
+      { id: 'PHO_DI_BO', level: 6, implemented: false },
+      { id: 'CHO_DEM', level: 10, implemented: false },
+    ],
+  );
+});
+
+test('NPC mini quests compute clamped progress across orders, perfects, and cash', () => {
+  assert.equal(NPC_MINI_QUESTS.length, 3);
+  const coSau = NPC_MINI_QUESTS.find((q) => q.id === 'co_sau_opener')!;
+  const coNam = NPC_MINI_QUESTS.find((q) => q.id === 'co_nam_perfect')!;
+  const baTu = NPC_MINI_QUESTS.find((q) => q.id === 'ba_tu_savings')!;
+
+  assert.equal(getNpcMiniQuestProgress(coSau, { ordersServed: 99, perfectOrders: 0, money: 0 }), 3);
+  assert.equal(getNpcMiniQuestProgress(coNam, { ordersServed: 0, perfectOrders: 2, money: 0 }), 2);
+  assert.equal(getNpcMiniQuestProgress(baTu, { ordersServed: 0, perfectOrders: 0, money: 120000 }), 120000);
+});
+
+test('player can walk left along the upper storefront sidewalk past the cart and drink stall', () => {
+  let pos = { x: 75, y: 36.5 };
+  for (let i = 0; i < 40; i += 1) {
+    pos = moveWorldPlayer(pos, -1.6, 0);
+  }
+  assert.ok(pos.x <= 12, `expected player to walk past cart along upper sidewalk, stopped at x=${pos.x}`);
+  assert.equal(findNearbyWorldLocation(pos.x, pos.y)?.id, 'grocery');
 });

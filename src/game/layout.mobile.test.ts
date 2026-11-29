@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCutGuides, findSnapCutGuide } from './cutGuides';
-import { computePrepLayout, getReservedHubBottom, getToppingUndoRect, type Rect } from './layout';
+import {
+  computePrepLayout,
+  getActiveCustomerRect,
+  getElectricPoleRect,
+  getReservedHubBottom,
+  getToppingUndoRect,
+  type Rect,
+} from './layout';
 
 const TARGET_PHONE_PORTRAITS: Array<[number, number]> = [
   [360, 640],
@@ -26,29 +33,38 @@ function assertInsideViewport(r: Rect, width: number, height: number, label: str
   assert.ok(r.y + r.h <= height, `${label} bottom <= ${height} (got ${r.y + r.h})`);
 }
 
-test('phone portrait CUON layout guarantees >=48/56px tap targets and zero overlaps', () => {
+test('phone portrait layout guarantees >=44px tap targets, >=35% customer zone, and zero overlaps', () => {
   for (const [width, height] of TARGET_PHONE_PORTRAITS) {
     const layout = computePrepLayout(width, height);
     assert.equal(layout.isCompact, true, `${width}x${height} isCompact`);
+    assert.equal(layout.isPhonePortrait, true, `${width}x${height} isPhonePortrait`);
+    assert.ok(layout.counterY >= height * 0.35, `customer zone >= 35% height at ${width}x${height}`);
     assert.ok(layout.stepBarRect, `${width}x${height} defines stepBarRect`);
     assert.ok(layout.waitingZoneRect, `${width}x${height} defines waitingZoneRect`);
 
     const stepBar = layout.stepBarRect!;
     const waitZone = layout.waitingZoneRect!;
+    const poleRect = getElectricPoleRect(layout);
+    const customerRect = getActiveCustomerRect(layout);
 
-    // Tap target minimums
-    assert.ok(layout.primaryBtn.h >= 56, `primaryBtn.h >= 56 at ${width}x${height}`);
-    assert.ok(layout.primaryBtn.w >= 48, `primaryBtn.w >= 48 at ${width}x${height}`);
-    assert.ok(layout.secondaryBtn.w >= 48 && layout.secondaryBtn.h >= 48, `secondaryBtn >= 48x48 at ${width}x${height}`);
+    // Pole, customer, and order bubble never overlap each other
+    assert.equal(rectsOverlap(poleRect, customerRect), false, `pole vs customer at ${width}x${height}`);
+    assert.equal(rectsOverlap(poleRect, layout.bubbleRect), false, `pole vs bubble at ${width}x${height}`);
+    assert.equal(rectsOverlap(customerRect, layout.bubbleRect), false, `customer vs bubble at ${width}x${height}`);
+
+    // Tap target minimums (>= 44px touch standard)
+    assert.ok(layout.primaryBtn.h >= 54, `primaryBtn.h >= 54 at ${width}x${height}`);
+    assert.ok(layout.primaryBtn.w >= 44, `primaryBtn.w >= 44 at ${width}x${height}`);
+    assert.ok(layout.secondaryBtn.w >= 44 && layout.secondaryBtn.h >= 44, `secondaryBtn >= 44x44 at ${width}x${height}`);
     assert.equal(layout.rollBtn.w, width - 24, `rollBtn full width at ${width}x${height}`);
-    assert.equal(layout.rollBtn.h, 56, `rollBtn.h === 56 at ${width}x${height}`);
-    assert.ok(layout.limeHoldRect.h >= 56, `limeHoldRect.h >= 56 at ${width}x${height}`);
-    assert.ok(layout.chiliHoldRect.h >= 56, `chiliHoldRect.h >= 56 at ${width}x${height}`);
-    assert.ok(layout.limeBarRect.h >= 22, `limeBarRect.h >= 22 at ${width}x${height}`);
-    assert.ok(layout.chiliBarRect.h >= 22, `chiliBarRect.h >= 22 at ${width}x${height}`);
+    assert.ok(layout.rollBtn.h >= 54, `rollBtn.h >= 54 at ${width}x${height}`);
+    assert.ok(layout.limeHoldRect.h >= 44, `limeHoldRect.h >= 44 at ${width}x${height}`);
+    assert.ok(layout.chiliHoldRect.h >= 44, `chiliHoldRect.h >= 44 at ${width}x${height}`);
+    assert.ok(layout.limeBarRect.h >= 16, `limeBarRect.h >= 16 at ${width}x${height}`);
+    assert.ok(layout.chiliBarRect.h >= 16, `chiliBarRect.h >= 16 at ${width}x${height}`);
 
     for (const [id, tray] of Object.entries(layout.trayRects)) {
-      assert.ok(tray.w >= 48 && tray.h >= 48, `tray ${id} >= 48x48 at ${width}x${height}`);
+      assert.ok(tray.w >= 44 && tray.h >= 44, `tray ${id} >= 44x44 at ${width}x${height}`);
       assertInsideViewport(tray, width, height, `tray ${id} at ${width}x${height}`);
       assert.equal(rectsOverlap(tray, layout.primaryBtn), false, `tray ${id} vs primaryBtn at ${width}x${height}`);
       assert.equal(rectsOverlap(tray, layout.secondaryBtn), false, `tray ${id} vs secondaryBtn at ${width}x${height}`);
@@ -88,12 +104,26 @@ test('phone portrait CUON layout guarantees >=48/56px tap targets and zero overl
   }
 });
 
-test('desktop and short landscape layouts preserve exact pre-mobile behavior', () => {
-  const desktop = computePrepLayout(1280, 800);
-  assert.equal(desktop.isCompact, false);
-  assert.equal(desktop.stepBarRect, undefined);
-  assert.equal(desktop.waitingZoneRect, undefined);
-  assert.ok(desktop.primaryBtn.w <= 256);
+test('desktop and tablet and short landscape layouts align across breakpoints', () => {
+  for (const [width, height] of [[1280, 800], [1366, 768], [1920, 1080]] as Array<[number, number]>) {
+    const desktop = computePrepLayout(width, height);
+    assert.equal(desktop.isCompact, false);
+    assert.equal(desktop.isTablet, false);
+    assert.equal(desktop.stepBarRect, undefined);
+    assert.equal(desktop.waitingZoneRect, undefined);
+    assert.ok(desktop.primaryBtn.w <= 264);
+    assertInsideViewport(desktop.bubbleRect, width, height, `desktop bubble at ${width}x${height}`);
+    assertInsideViewport(desktop.primaryBtn, width, height, `desktop primaryBtn at ${width}x${height}`);
+  }
+
+  const tablet = computePrepLayout(768, 1024);
+  assert.equal(tablet.isTablet, true);
+  assert.equal(tablet.isCompact, false);
+  assertInsideViewport(tablet.bubbleRect, 768, 1024, 'tablet bubble at 768x1024');
+  assertInsideViewport(tablet.primaryBtn, 768, 1024, 'tablet primaryBtn at 768x1024');
+  for (const [id, tray] of Object.entries(tablet.trayRects)) {
+    assertInsideViewport(tray, 768, 1024, `tablet tray ${id}`);
+  }
 
   const landscape = computePrepLayout(800, 400);
   assert.equal(landscape.isCompact, true);
@@ -102,17 +132,12 @@ test('desktop and short landscape layouts preserve exact pre-mobile behavior', (
   assert.ok(landscape.bowlCenterX < Math.min(...Object.values(landscape.trayRects).map((r) => r.x)));
 });
 
-test('scaled landscape canvas keeps the order card below the top hub', () => {
-  for (const [width, height] of [[861, 327], [1722, 654]] as Array<[number, number]>) {
-    const layout = computePrepLayout(width, height);
-    assert.equal(layout.isHubLandscape, true, `${width}x${height} detects the wide hub layout`);
-    assert.ok(layout.bubbleRect.y >= height * 0.34 + 14, `order card has a visible gap below the hub at ${width}x${height}`);
-    assert.ok(layout.bubbleRect.h <= Math.max(88, height * 0.34) + 1, `order card is reduced to fit below the hub at ${width}x${height}`);
-    assert.ok(layout.bubbleRect.y + layout.bubbleRect.h < height, `order card stays inside viewport at ${width}x${height}`);
-  }
-});
+test('short landscape and medium hub-landscape reserve HUD area without overlaps', () => {
+  const shortWide = computePrepLayout(861, 327);
+  assert.equal(shortWide.isCompact, true, '861x327 uses short-landscape compact layout');
+  assert.ok(shortWide.bubbleRect.y >= shortWide.mobileHubBottom + 4, 'short wide clears top HUD');
+  assertInsideViewport(shortWide.bubbleRect, 861, 327, 'order card at 861x327');
 
-test('medium landscape hub reserves its overlay area and keeps the order card compact', () => {
   for (const [width, height] of [[957, 615], [1024, 768]] as Array<[number, number]>) {
     const layout = computePrepLayout(width, height);
     assert.equal(layout.isHubLandscape, true, `${width}x${height} uses hub-landscape layout`);

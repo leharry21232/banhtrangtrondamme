@@ -1,4 +1,4 @@
-import type { RawIngredientId } from './types';
+import type { RawIngredientId, StallStage, ToppingId } from './types';
 
 export type GameDifficulty = 'EASY' | 'NORMAL' | 'HARD';
 
@@ -20,6 +20,62 @@ export interface DecorationDefinition {
   slot: 'SIGN' | 'ROOF' | 'LIGHTING' | 'BODY' | 'COUNTER' | 'MENU';
 }
 
+export interface StallUpgradeDefinition {
+  stage: StallStage;
+  name: string;
+  subtitle: string;
+  description: string;
+  price: number;
+  unlockLevel: number;
+  maxConcurrentCustomers: number;
+  waitingLimit: number;
+  hasHelperStaff: boolean;
+  unlockedToppingSummary: string;
+  perks: string[];
+}
+
+export const STALL_UPGRADES: readonly StallUpgradeDefinition[] = [
+  {
+    stage: 1,
+    name: 'Gánh Bánh Tráng',
+    subtitle: 'Sạp khởi nghiệp · Cấp 1',
+    description: 'Đôi quang gánh nhỏ gọn đầu ngõ, phục vụ từng vị khách một với 4 topping truyền thống.',
+    price: 0,
+    unlockLevel: 1,
+    maxConcurrentCustomers: 1,
+    waitingLimit: 0,
+    hasHelperStaff: false,
+    unlockedToppingSummary: 'Khô bò, Trứng cút, Xoài, Rau răm',
+    perks: ['Phục vụ 1 khách cùng lúc', '4 loại topping truyền thống'],
+  },
+  {
+    stage: 2,
+    name: 'Xe Đẩy Bánh Tráng',
+    subtitle: 'Xe đẩy vỉa hè · Cấp 3',
+    description: 'Xe đẩy có mái bạt và tủ kính gọn gàng, tăng sức phục vụ lên 2 khách và mở thêm topping mới.',
+    price: 150000,
+    unlockLevel: 3,
+    maxConcurrentCustomers: 2,
+    waitingLimit: 1,
+    hasHelperStaff: false,
+    unlockedToppingSummary: 'Mở thêm Phô mai & Trân châu',
+    perks: ['Phục vụ 2 khách cùng lúc', 'Mở khóa Phô mai & Trân châu', 'Tủ kính giữ topping tươi hơn'],
+  },
+  {
+    stage: 3,
+    name: 'Quán Bánh Tráng',
+    subtitle: 'Quán cóc khang trang · Cấp 6',
+    description: 'Mở rộng thành quán ngồi 4 chỗ có mái hiên rộng, thêm 1 nhân viên phụ giúp và đủ bộ topping cao cấp.',
+    price: 380000,
+    unlockLevel: 6,
+    maxConcurrentCustomers: 4,
+    waitingLimit: 3,
+    hasHelperStaff: true,
+    unlockedToppingSummary: 'Mở thêm Sầu riêng & Cốt dừa',
+    perks: ['4 chỗ ngồi phục vụ đông khách', '1 nhân viên phụ (+10% tiền đơn)', 'Mở khóa Sầu riêng & Nước cốt dừa'],
+  },
+] as const;
+
 export interface PlayerProgress {
   version: 1;
   level: number;
@@ -30,6 +86,7 @@ export interface PlayerProgress {
   ownedDecorations: DecorationId[];
   equippedDecorations: DecorationId[];
   difficulty: GameDifficulty;
+  stallStage?: StallStage;
 }
 
 export const DIFFICULTY_SETTINGS: Record<GameDifficulty, {
@@ -61,6 +118,36 @@ export function getIngredientUnlockLevel(id: RawIngredientId): number {
   return unlockLevels[id] ?? 1;
 }
 
+export function getToppingRequiredStallStage(id: ToppingId | RawIngredientId): StallStage {
+  if (id === 'pho_mai' || id === 'tran_chau') return 2;
+  if (id === 'sau_rieng' || id === 'nuoc_cot_dua') return 3;
+  return 1;
+}
+
+export function isToppingUnlockedForPlayer(
+  id: ToppingId | RawIngredientId,
+  level: number,
+  stallStage: StallStage = 1,
+): boolean {
+  return level >= getIngredientUnlockLevel(id as RawIngredientId) && stallStage >= getToppingRequiredStallStage(id);
+}
+
+export function getToppingLockReason(
+  id: ToppingId | RawIngredientId,
+  level: number,
+  stallStage: StallStage = 1,
+): string | null {
+  const reqLevel = getIngredientUnlockLevel(id as RawIngredientId);
+  const reqStage = getToppingRequiredStallStage(id);
+  if (level < reqLevel) return `Cần Cấp ${reqLevel}`;
+  if (stallStage < reqStage) return reqStage === 2 ? 'Cần Xe Đẩy' : 'Cần Quán';
+  return null;
+}
+
+export function getStallStageMeta(stage: StallStage): StallUpgradeDefinition {
+  return STALL_UPGRADES.find((s) => s.stage === stage) ?? STALL_UPGRADES[0];
+}
+
 export function getUnlockedSkills(level: number): PlayerSkillBonus[] {
   const skills: PlayerSkillBonus[] = [
     { id: 'FAST_LEARNER', level: 3, name: 'Học việc nhanh', description: '+10% XP nhận được từ đơn hàng.' },
@@ -89,6 +176,7 @@ export const INITIAL_PLAYER_PROGRESS: PlayerProgress = {
   ownedDecorations: [],
   equippedDecorations: [],
   difficulty: 'NORMAL',
+  stallStage: 1,
 };
 
 export function resetWalletForNewGame(progress: PlayerProgress): PlayerProgress {
@@ -119,6 +207,32 @@ export function addProgress(
     xp,
     lifetimeEarnings: current.lifetimeEarnings + Math.max(0, Math.floor(earnings)),
     completedOrders: current.completedOrders + Math.max(0, Math.floor(completedOrders)),
+  };
+}
+
+export function buyStallUpgrade(
+  progress: PlayerProgress,
+  targetStage: StallStage,
+  money: number,
+): { progress: PlayerProgress; remainingMoney: number } | null {
+  const currentStage: StallStage = progress.stallStage === 2 || progress.stallStage === 3 ? progress.stallStage : 1;
+  const spec = STALL_UPGRADES.find((s) => s.stage === targetStage);
+  if (
+    !spec ||
+    targetStage <= currentStage ||
+    targetStage !== currentStage + 1 ||
+    progress.level < spec.unlockLevel ||
+    money < spec.price
+  ) {
+    return null;
+  }
+  return {
+    progress: {
+      ...progress,
+      stallStage: targetStage,
+      wallet: money - spec.price,
+    },
+    remainingMoney: money - spec.price,
   };
 }
 
@@ -216,6 +330,7 @@ export function loadPlayerProgress(storage?: Pick<Storage, 'getItem'>): PlayerPr
       difficulty: parsed.difficulty === 'EASY' || parsed.difficulty === 'HARD'
         ? parsed.difficulty
         : 'NORMAL',
+      stallStage: parsed.stallStage === 2 || parsed.stallStage === 3 ? parsed.stallStage : 1,
     };
   } catch {
     return INITIAL_PLAYER_PROGRESS;

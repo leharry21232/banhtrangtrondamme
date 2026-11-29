@@ -1,3 +1,4 @@
+import type { StallStage } from '../types';
 import {
   NPC_VISUAL_META,
   SAIGON_PALETTE,
@@ -95,7 +96,7 @@ function drawSignText(
 }
 
 /**
- * Vẽ bầu trời và dãy nhà phố ống Sài Gòn 2 tầng (Tạp hóa, Ăn vặt, Nước giải khát, Sạp chợ).
+ * Vẽ bầu trời và dãy nhà phố ống Sài Gòn 2 tầng (Tạp hóa Dì Ba, Ăn vặt, Nước giải khát, Sạp chợ).
  * Chú ý đặt bảng hiệu ở phần mái hiên tầng trệt (khoảng y = 76..86% của vùng nhà)
  * để HUD góc trên không bao giờ che mất tên tiệm.
  */
@@ -107,6 +108,7 @@ export function drawSkyAndShophouses(
   housesBottomY: number,
   lighting: LightingPreset,
   timeSec: number,
+  marketLocked = false,
 ) {
   const skyGrad = ctx.createLinearGradient(0, 0, 0, housesBottomY);
   skyGrad.addColorStop(0, lighting.skyTop);
@@ -136,12 +138,12 @@ export function drawSkyAndShophouses(
 
   // Các căn nhà phố ống sát nhau từ x = -40 tới streetW + 40 để không lộ viền khi màn hình siêu rộng
   const houses = [
-    { x: -48, w: 50, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickShadow, roof: SAIGON_PALETTE.roofIron, sign: '', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: true, lantern: false },
-    { x: 2, w: 108, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickWall, roof: SAIGON_PALETTE.roofRed, sign: 'TẠP HÓA', signBg: SAIGON_PALETTE.signRed, signText: SAIGON_PALETTE.goldNeon, ac: true, shutter: false, lantern: true },
-    { x: 110, w: 108, wall: SAIGON_PALETTE.creamWall, trim: SAIGON_PALETTE.woodMid, roof: SAIGON_PALETTE.roofIron, sign: 'ĂN VẶT', signBg: SAIGON_PALETTE.emberOrange, signText: SAIGON_PALETTE.creamWall, ac: true, shutter: true, lantern: false },
-    { x: 218, w: 108, wall: SAIGON_PALETTE.mintWall, trim: SAIGON_PALETTE.leafDark, roof: SAIGON_PALETTE.roofRed, sign: 'NƯỚC GIẢI KHÁT', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.goldNeon, ac: true, shutter: false, lantern: true },
-    { x: 326, w: 112, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickWall, roof: SAIGON_PALETTE.roofIron, sign: 'SẠP CHỢ', signBg: SAIGON_PALETTE.signRed, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: true, lantern: true },
-    { x: 438, w: 56, wall: SAIGON_PALETTE.creamWall, trim: SAIGON_PALETTE.brickShadow, roof: SAIGON_PALETTE.roofRed, sign: '', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: false, lantern: false },
+    { x: -48, w: 50, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickShadow, roof: SAIGON_PALETTE.roofIron, sign: '', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: true, lantern: false, isMarket: false },
+    { x: 2, w: 108, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickWall, roof: SAIGON_PALETTE.roofRed, sign: 'TẠP HÓA DÌ BA', signBg: SAIGON_PALETTE.signRed, signText: SAIGON_PALETTE.goldNeon, ac: true, shutter: false, lantern: true, isMarket: false },
+    { x: 110, w: 108, wall: SAIGON_PALETTE.creamWall, trim: SAIGON_PALETTE.woodMid, roof: SAIGON_PALETTE.roofIron, sign: 'ĂN VẶT', signBg: SAIGON_PALETTE.emberOrange, signText: SAIGON_PALETTE.creamWall, ac: true, shutter: true, lantern: false, isMarket: false },
+    { x: 218, w: 108, wall: SAIGON_PALETTE.mintWall, trim: SAIGON_PALETTE.leafDark, roof: SAIGON_PALETTE.roofRed, sign: 'NƯỚC GIẢI KHÁT', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.goldNeon, ac: true, shutter: false, lantern: true, isMarket: false },
+    { x: 326, w: 112, wall: SAIGON_PALETTE.ochreWall, trim: SAIGON_PALETTE.brickWall, roof: SAIGON_PALETTE.roofIron, sign: 'SẠP CHỢ', signBg: SAIGON_PALETTE.signRed, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: true, lantern: true, isMarket: true },
+    { x: 438, w: 56, wall: SAIGON_PALETTE.creamWall, trim: SAIGON_PALETTE.brickShadow, roof: SAIGON_PALETTE.roofRed, sign: '', signBg: SAIGON_PALETTE.signBlue, signText: SAIGON_PALETTE.creamWall, ac: false, shutter: false, lantern: false, isMarket: false },
   ];
 
   const roofTopY = Math.round(housesBottomY * 0.14);
@@ -240,10 +242,18 @@ export function drawSkyAndShophouses(
         signX + signW / 2,
         signY + 6.5,
         h.signText,
-        6,
+        h.sign.length > 12 ? 5.2 : 6,
         signW - 6,
         SAIGON_PALETTE.woodDark,
       );
+
+      if (h.isMarket && marketLocked) {
+        const badgeW = 46;
+        const badgeX = signX + Math.round((signW - badgeW) / 2);
+        const badgeY = signY + 14;
+        pxBox(ctx, badgeX, badgeY, badgeW, 10, '#241710', SAIGON_PALETTE.goldNeon);
+        drawSignText(ctx, '🔒 Cấp 8', badgeX + badgeW / 2, badgeY + 5, SAIGON_PALETTE.goldNeon, 4.8, badgeW - 4, null);
+      }
     }
 
     // Đèn lồng đỏ treo trước hiên
@@ -423,9 +433,10 @@ export function drawStreetTree(
 }
 
 /**
- * Vẽ XE BÁNH TRÁNG — điểm nhấn trung tâm của góc phố Sài Gòn.
- * Đầy đủ: mái bạt sọc, bảng giá, bếp than đỏ lửa, bánh tráng nướng, trứng cút,
- * hành phi, xoài bào, khô bò, bao bì treo, đèn vàng ấm, khói bếp, và khách xếp hàng!
+ * Vẽ SẠP BÁNH TRÁNG theo 3 cấp nâng cấp:
+ * - Cấp 1: Gánh Bánh Tráng (đòn gánh + 2 thúng tre)
+ * - Cấp 2: Xe Đẩy Bánh Tráng (xe 2 bánh, tủ kính, bếp than)
+ * - Cấp 3: Quán Bánh Tráng (mái hiên rộng, quầy inox, 4 ghế nhựa đỏ + nhân viên phụ)
  */
 export function drawBanhTrangCart(
   ctx: CanvasRenderingContext2D,
@@ -433,73 +444,132 @@ export function drawBanhTrangCart(
   footY: number,
   lighting: LightingPreset,
   timeSec: number,
+  stallStage: StallStage = 1,
 ) {
-  const w = 78;
+  if (stallStage === 1) {
+    const w = 62;
+    const x = Math.round(centerX - w / 2);
+    const y = Math.round(footY - 40);
+
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    pxRect(ctx, x - 2, footY - 3, w + 4, 6, SAIGON_PALETTE.woodDark);
+    ctx.restore();
+
+    // Giá gỗ & đòn gánh tre
+    pxBox(ctx, x + 6, footY - 17, 18, 15, SAIGON_PALETTE.ochreWall, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + 8, footY - 15, 14, 4, SAIGON_PALETTE.goldNeon); // bánh tráng
+    pxBox(ctx, x + 36, footY - 17, 18, 15, SAIGON_PALETTE.woodLight, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + 38, footY - 15, 6, 4, SAIGON_PALETTE.signRed); // khô bò
+    pxRect(ctx, x + 46, footY - 15, 6, 4, SAIGON_PALETTE.leafMid); // rau răm
+    // Đòn gánh cong nhẹ bắc qua 2 thúng
+    pxBox(ctx, x + 3, y + 14, w - 6, 4, SAIGON_PALETTE.woodMid, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + 13, y + 18, 2, 8, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + 45, y + 18, 2, 8, SAIGON_PALETTE.woodDark);
+    // Dù nhỏ che nắng & bảng GÁNH BÁNH TRÁNG
+    pxRect(ctx, centerX - 1, y + 2, 2, 26, SAIGON_PALETTE.woodDark);
+    pxBox(ctx, x + 8, y - 4, w - 16, 11, SAIGON_PALETTE.goldNeon, SAIGON_PALETTE.woodDark);
+    drawSignText(ctx, 'GÁNH BÁNH TRÁNG', centerX, y + 1.5, SAIGON_PALETTE.woodDark, 5.2, w - 20, null);
+
+    // 1 vị khách đứng chờ mua tại gánh
+    const bob1 = Math.round(Math.sin(timeSec * 3.1) * 0.8);
+    const q1x = x + w + 2;
+    const q1y = footY - 19 + bob1;
+    pxRect(ctx, q1x + 2, q1y, 5, 5, SAIGON_PALETTE.skinWarm);
+    pxRect(ctx, q1x + 2, q1y - 1, 5, 2, SAIGON_PALETTE.woodDark);
+    pxBox(ctx, q1x + 1, q1y + 5, 7, 7, SAIGON_PALETTE.creamWall, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, q1x + 2, q1y + 12, 2, 6, SAIGON_PALETTE.denimDark);
+    pxRect(ctx, q1x + 5, q1y + 12, 2, 6, SAIGON_PALETTE.denimDark);
+    return;
+  }
+
+  const isStage3 = stallStage === 3;
+  const w = isStage3 ? 92 : 78;
   const x = Math.round(centerX - w / 2);
   const y = Math.round(footY - 56);
 
-  // Bóng đổ dưới xe
+  // Bóng đổ dưới xe/quán
   ctx.save();
   ctx.globalAlpha = 0.25;
-  pxRect(ctx, x - 3, footY - 3, w + 6, 7, SAIGON_PALETTE.woodDark);
+  pxRect(ctx, x - 4, footY - 3, w + 8, 7, SAIGON_PALETTE.woodDark);
   ctx.restore();
 
-  // 2 bánh xe đẩy
-  pxBox(ctx, x + 7, footY - 10, 10, 10, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
-  pxRect(ctx, x + 10, footY - 7, 4, 4, SAIGON_PALETTE.creamWall);
-  pxBox(ctx, x + w - 17, footY - 10, 10, 10, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
-  pxRect(ctx, x + w - 14, footY - 7, 4, 4, SAIGON_PALETTE.creamWall);
+  if (isStage3) {
+    // Chân quầy inox cố định + gạch nền quán
+    pxBox(ctx, x + 4, footY - 8, w - 8, 7, SAIGON_PALETTE.curbStone, SAIGON_PALETTE.woodDark);
+    pxBox(ctx, x + 3, y + 24, w - 6, 26, '#C8D6DE', SAIGON_PALETTE.woodDark);
+    pxBox(ctx, x + 5, y + 26, w - 10, 8, SAIGON_PALETTE.signRed, SAIGON_PALETTE.woodDark);
+  } else {
+    // 2 bánh xe đẩy
+    pxBox(ctx, x + 7, footY - 10, 10, 10, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + 10, footY - 7, 4, 4, SAIGON_PALETTE.creamWall);
+    pxBox(ctx, x + w - 17, footY - 10, 10, 10, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, x + w - 14, footY - 7, 4, 4, SAIGON_PALETTE.creamWall);
+    // Thân xe gỗ & sơn đỏ gạch ấm
+    pxBox(ctx, x + 3, y + 24, w - 6, 26, SAIGON_PALETTE.brickWall, SAIGON_PALETTE.woodDark);
+  }
 
-  // Thân xe gỗ & sơn đỏ gạch ấm
-  pxBox(ctx, x + 3, y + 24, w - 6, 26, SAIGON_PALETTE.brickWall, SAIGON_PALETTE.woodDark);
   // Bảng giá viết tay gắn thân xe
   pxBox(ctx, x + 8, y + 32, 26, 15, SAIGON_PALETTE.woodDark, SAIGON_PALETTE.woodLight);
-  drawSignText(ctx, '20K', x + 21, y + 40, SAIGON_PALETTE.goldNeon, 6.2, 22, null);
+  drawSignText(ctx, isStage3 ? 'VIP' : '20K', x + 21, y + 40, SAIGON_PALETTE.goldNeon, 6.0, 22, null);
 
   // Bếp than nướng bánh tráng bên phải thân xe + lửa bập bùng
-  pxBox(ctx, x + 41, y + 29, 27, 16, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
-  pxRect(ctx, x + 43, y + 31, 23, 5, SAIGON_PALETTE.emberOrange);
+  const grillX = isStage3 ? x + w - 34 : x + 41;
+  pxBox(ctx, grillX, y + 29, 27, 16, SAIGON_PALETTE.denimDark, SAIGON_PALETTE.woodDark);
+  pxRect(ctx, grillX + 2, y + 31, 23, 5, SAIGON_PALETTE.emberOrange);
   const flicker = Math.sin(timeSec * 14) > 0 ? 1 : 0;
-  pxRect(ctx, x + 46, y + 30 - flicker, 4, 4 + flicker, SAIGON_PALETTE.goldNeon);
-  pxRect(ctx, x + 54, y + 29 + flicker, 5, 5 - flicker, SAIGON_PALETTE.goldNeon);
-  pxRect(ctx, x + 61, y + 31 - flicker, 3, 3 + flicker, SAIGON_PALETTE.signRed);
+  pxRect(ctx, grillX + 5, y + 30 - flicker, 4, 4 + flicker, SAIGON_PALETTE.goldNeon);
+  pxRect(ctx, grillX + 13, y + 29 + flicker, 5, 5 - flicker, SAIGON_PALETTE.goldNeon);
+  pxRect(ctx, grillX + 20, y + 31 - flicker, 3, 3 + flicker, SAIGON_PALETTE.signRed);
 
   // Mặt quầy & tủ kính trưng bày topping
   pxBox(ctx, x + 4, y + 11, w - 8, 15, '#D7E8E1', SAIGON_PALETTE.woodDark);
   pxRect(ctx, x + 5, y + 23, w - 10, 3, SAIGON_PALETTE.creamWall);
-  // Khay nguyên liệu: xoài vàng, khô bò đỏ, hành phi nâu, rau răm xanh, trứng cút trắng
   pxRect(ctx, x + 7, y + 19, 8, 4, SAIGON_PALETTE.goldNeon); // xoài
   pxRect(ctx, x + 17, y + 19, 8, 4, SAIGON_PALETTE.signRed); // khô bò
   pxRect(ctx, x + 27, y + 19, 7, 4, SAIGON_PALETTE.woodLight); // hành phi
   pxRect(ctx, x + 36, y + 19, 7, 4, SAIGON_PALETTE.leafMid); // rau răm
-  // Trứng cút nhỏ xinh
-  for (let q = 0; q < 4; q += 1) {
-    pxRect(ctx, x + 46 + q * 3, y + 20, 2, 2, SAIGON_PALETTE.creamWall);
+  if (isStage3) {
+    pxRect(ctx, x + 45, y + 19, 7, 4, '#FEF08A'); // phô mai / sầu riêng
+    pxRect(ctx, x + 54, y + 19, 7, 4, '#FFFFFF'); // cốt dừa
+  } else {
+    for (let q = 0; q < 4; q += 1) {
+      pxRect(ctx, x + 46 + q * 3, y + 20, 2, 2, SAIGON_PALETTE.creamWall);
+    }
   }
   // Xấp bánh tráng nướng tròn trên vỉ
-  pxBox(ctx, x + 58, y + 16, 11, 7, SAIGON_PALETTE.ochreWall, SAIGON_PALETTE.woodMid);
-  pxRect(ctx, x + 61, y + 18, 2, 2, SAIGON_PALETTE.signRed);
-  pxRect(ctx, x + 65, y + 19, 2, 2, SAIGON_PALETTE.leafMid);
+  pxBox(ctx, x + w - 20, y + 16, 11, 7, SAIGON_PALETTE.ochreWall, SAIGON_PALETTE.woodMid);
+  pxRect(ctx, x + w - 17, y + 18, 2, 2, SAIGON_PALETTE.signRed);
+  pxRect(ctx, x + w - 13, y + 19, 2, 2, SAIGON_PALETTE.leafMid);
 
   // Cọc chống mái & túi bao bì treo lủng lẳng
   pxRect(ctx, x + 4, y + 3, 2, 22, SAIGON_PALETTE.woodDark);
   pxRect(ctx, x + w - 6, y + 3, 2, 22, SAIGON_PALETTE.woodDark);
-  pxRect(ctx, x + 6, y + 12, 4, 6, SAIGON_PALETTE.creamWall); // bịch nilon
+  pxRect(ctx, x + 6, y + 12, 4, 6, SAIGON_PALETTE.creamWall);
   pxRect(ctx, x + 11, y + 12, 4, 6, SAIGON_PALETTE.smokeCream);
 
-  // Mái bạt sọc đỏ - kem & bảng hiệu BÁNH TRÁNG phía trên
+  // Mái bạt sọc đỏ - kem & bảng hiệu phía trên
   for (let mx = x; mx < x + w; mx += 6) {
-    const col = ((mx - x) / 6) % 2 === 0 ? SAIGON_PALETTE.signRed : SAIGON_PALETTE.creamWall;
+    const col = ((mx - x) / 6) % 2 === 0 ? (isStage3 ? SAIGON_PALETTE.leafMid : SAIGON_PALETTE.signRed) : SAIGON_PALETTE.creamWall;
     pxRect(ctx, mx, y + 2, Math.min(6, x + w - mx), 6, col);
   }
   pxRect(ctx, x, y + 2, w, 1, SAIGON_PALETTE.woodDark);
   pxRect(ctx, x, y + 8, w, 1, SAIGON_PALETTE.woodDark);
 
-  // Bảng hiệu vàng BÁNH TRÁNG (chữ tối sắc nét trên nền vàng, không đổ bóng đúp gây nhòe)
+  // Bảng hiệu vàng
   pxBox(ctx, x + 5, y - 11, w - 10, 13, SAIGON_PALETTE.goldNeon, SAIGON_PALETTE.woodDark);
-  drawSignText(ctx, 'BÁNH TRÁNG', x + w / 2, y - 4.5, SAIGON_PALETTE.woodDark, 6.4, w - 16, null);
+  drawSignText(
+    ctx,
+    isStage3 ? 'QUÁN BÁNH TRÁNG' : 'BÁNH TRÁNG',
+    x + w / 2,
+    y - 4.5,
+    SAIGON_PALETTE.woodDark,
+    isStage3 ? 5.6 : 6.4,
+    w - 16,
+    null,
+  );
 
-  // Bóng đèn tròn treo giữa quầy (sáng rực vào buổi chiều/tối)
+  // Bóng đèn tròn treo giữa quầy
   const bulbX = x + Math.round(w / 2);
   const bulbY = y + 10;
   pxRect(ctx, bulbX, y + 8, 1, 2, SAIGON_PALETTE.woodDark);
@@ -514,10 +584,30 @@ export function drawBanhTrangCart(
     ctx.restore();
   }
 
-  // Hai vị khách nhỏ đứng xếp hàng cạnh bên phải quầy bánh tráng (tạo cảm giác buôn bán nhộn nhịp)
+  if (isStage3) {
+    // Nhân viên phụ đứng kế bên trái quán (tạp dề xanh)
+    const staffBob = Math.sin(timeSec * 2.5) > 0.3 ? -1 : 0;
+    const sx = x - 11;
+    const sy = footY - 21 + staffBob;
+    pxRect(ctx, sx + 2, sy, 6, 5, SAIGON_PALETTE.skinWarm);
+    pxRect(ctx, sx + 1, sy - 2, 8, 2, SAIGON_PALETTE.goldNeon); // nón lưỡi trai
+    pxBox(ctx, sx + 1, sy + 5, 8, 8, SAIGON_PALETTE.leafMid, SAIGON_PALETTE.woodDark);
+    pxRect(ctx, sx + 2, sy + 13, 2, 7, SAIGON_PALETTE.denimDark);
+    pxRect(ctx, sx + 6, sy + 13, 2, 7, SAIGON_PALETTE.denimDark);
+
+    // 4 ghế nhựa đỏ xếp gọn trước quán
+    for (let c = 0; c < 4; c += 1) {
+      const cx = x + 12 + c * 18;
+      const cy = footY + 2;
+      pxBox(ctx, cx, cy - 5, 6, 4, SAIGON_PALETTE.signRed, SAIGON_PALETTE.woodDark);
+      pxRect(ctx, cx + 1, cy - 1, 1, 2, SAIGON_PALETTE.signRed);
+      pxRect(ctx, cx + 4, cy - 1, 1, 2, SAIGON_PALETTE.signRed);
+    }
+  }
+
+  // Hai vị khách nhỏ đứng xếp hàng cạnh bên phải quầy bánh tráng
   const bob1 = Math.round(Math.sin(timeSec * 3.1) * 0.8);
   const bob2 = Math.round(Math.sin(timeSec * 2.6 + 1.5) * 0.8);
-  // Khách 1 (học sinh áo trắng)
   const q1x = x + w + 2;
   const q1y = footY - 19 + bob1;
   pxRect(ctx, q1x + 2, q1y, 5, 5, SAIGON_PALETTE.skinWarm);
@@ -525,7 +615,7 @@ export function drawBanhTrangCart(
   pxBox(ctx, q1x + 1, q1y + 5, 7, 7, SAIGON_PALETTE.creamWall, SAIGON_PALETTE.woodDark);
   pxRect(ctx, q1x + 2, q1y + 12, 2, 6, SAIGON_PALETTE.denimDark);
   pxRect(ctx, q1x + 5, q1y + 12, 2, 6, SAIGON_PALETTE.denimDark);
-  // Khách 2 (chị gái áo xanh)
+
   const q2x = q1x + 10;
   const q2y = footY - 18 + bob2;
   pxRect(ctx, q2x + 2, q2y, 5, 5, SAIGON_PALETTE.skinWarm);

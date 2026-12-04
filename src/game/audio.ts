@@ -16,8 +16,8 @@ export interface AudioSettings {
 const STORAGE_KEY = 'gamehaha2_audio_settings';
 const DEFAULT_SETTINGS: AudioSettings = {
   muted: false,
-  master: 0.85,
-  bgm: 0.55,
+  master: 0.95,
+  bgm: 0.85,
   sfx: 0.85,
 };
 
@@ -222,7 +222,7 @@ export class GameAudio {
       reverbFilter.type = 'lowpass';
       reverbFilter.frequency.value = 2100;
       const reverbWet = this.ctx.createGain();
-      reverbWet.gain.value = 0.34;
+      reverbWet.gain.value = 0.42;
       this.lofiSendBus.connect(reverb);
       reverb.connect(reverbFilter);
       reverbFilter.connect(reverbWet);
@@ -233,11 +233,11 @@ export class GameAudio {
       delay.delayTime.value = (60 / 74) * 0.75;
       const delayFilter = this.ctx.createBiquadFilter();
       delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 1450;
+      delayFilter.frequency.value = 1550;
       const delayFeedback = this.ctx.createGain();
-      delayFeedback.gain.value = 0.28;
+      delayFeedback.gain.value = 0.3;
       const delayWet = this.ctx.createGain();
-      delayWet.gain.value = 0.22;
+      delayWet.gain.value = 0.28;
       this.lofiSendBus.connect(delay);
       delay.connect(delayFilter);
       delayFilter.connect(delayFeedback);
@@ -387,14 +387,14 @@ export class GameAudio {
     }
 
     const baseVolMap: Record<Exclude<BgmMode, 'NONE'>, number> = {
-      CHILL_LOFI: 0.4,
-      CHAOTIC_RAID: 0.34,
-      RUSH_HOUR: 0.36,
-      MYSTIC_TAROT: 0.38,
-      BOSS_DUEL: 0.35,
+      CHILL_LOFI: 1.4,
+      CHAOTIC_RAID: 1.1,
+      RUSH_HOUR: 1.15,
+      MYSTIC_TAROT: 1.3,
+      BOSS_DUEL: 1.12,
     };
     const baseVol = baseVolMap[mode];
-    this.setBgmDuckTarget(ducked ? baseVol * 0.42 : baseVol);
+    this.setBgmDuckTarget(ducked ? baseVol * 0.45 : baseVol);
 
     if (this.bgmNextTime < now - 0.15) {
       this.bgmNextTime = now + 0.02;
@@ -583,27 +583,27 @@ export class GameAudio {
     if (stepInBar === 0) {
       const hasSplit = Boolean(barHalfChords[bar]);
       const dur = hasSplit ? 1.55 : 2.95;
-      this.playRhodesChord(ctx, dryBus, sendBus, barChords[bar], time, dur, 0.058, step);
+      this.playRhodesChord(ctx, dryBus, sendBus, barChords[bar], time, dur, 0.09, step);
     } else if (stepInBar === 8 && barHalfChords[bar]) {
-      this.playRhodesChord(ctx, dryBus, sendBus, barHalfChords[bar], time, 1.55, 0.052, step);
+      this.playRhodesChord(ctx, dryBus, sendBus, barHalfChords[bar], time, 1.55, 0.082, step);
     } else if (stepInBar === 14 && (bar === 1 || bar === 3 || bar === 5)) {
       // Gentle syncopated Rhodes anticipation
       const nextChord = barChords[(bar + 1) % 8];
-      this.playRhodesChord(ctx, dryBus, sendBus, nextChord.slice(1), time, 0.45, 0.028, step);
+      this.playRhodesChord(ctx, dryBus, sendBus, nextChord.slice(1), time, 0.45, 0.045, step);
     }
 
     // 2) Warm sub/upright bassline (dry bus only for clean low-end)
     const bassRoots = [87.31, 82.41, 73.42, 65.41, 87.31, 98.0, 82.41, 73.42]; // F2 E2 D2 C2 F2 G2 E2 D2
     const bassSplitRoots: Record<number, number> = { 6: 55.0, 7: 98.0 }; // A1, G2
     if (stepInBar === 0) {
-      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 1.1, 0.19);
+      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 1.1, 0.27);
     } else if (stepInBar === 8 && bassSplitRoots[bar]) {
-      this.playLofiBass(ctx, dryBus, bassSplitRoots[bar], time, 1.05, 0.18);
+      this.playLofiBass(ctx, dryBus, bassSplitRoots[bar], time, 1.05, 0.25);
     } else if (stepInBar === 10 && !bassSplitRoots[bar]) {
-      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 0.55, 0.14);
+      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 0.55, 0.2);
     } else if (stepInBar === 14) {
       const passing = bassSplitRoots[bar] ? bassSplitRoots[bar] * 1.5 : bassRoots[bar] * 1.5;
-      this.playLofiBass(ctx, dryBus, passing, time, 0.34, 0.11);
+      this.playLofiBass(ctx, dryBus, passing, time, 0.34, 0.16);
     }
 
     // 3) Dreamy top-line melody (alternates Phrase A and Phrase B across 16 bars)
@@ -630,7 +630,7 @@ export class GameAudio {
     const melEntry = (this.lofiCycle === 0 ? melodyA : melodyB)[step];
     if (melEntry) {
       const [melFreq, melDur] = melEntry;
-      this.playLofiMelodyNote(ctx, dryBus, sendBus, melFreq, time, melDur, 0.056);
+      this.playLofiMelodyNote(ctx, dryBus, sendBus, melFreq, time, melDur, 0.1);
     }
 
     // 4) Dusty boom-bap lofi drums
@@ -646,7 +646,7 @@ export class GameAudio {
       kickOsc.type = 'sine';
       kickOsc.frequency.setValueAtTime(98, time);
       kickOsc.frequency.exponentialRampToValueAtTime(41, time + 0.14);
-      const kickVel = stepInBar === 0 ? 0.23 : stepInBar === 15 ? 0.11 : 0.15;
+      const kickVel = stepInBar === 0 ? 0.32 : stepInBar === 15 ? 0.16 : 0.22;
       this.applyEnvelope(kickGain.gain, time, kickVel, 0.19, 0.005);
       kickOsc.connect(kickGain);
       kickGain.connect(dryBus);
@@ -663,27 +663,27 @@ export class GameAudio {
       body.type = 'triangle';
       body.frequency.setValueAtTime(185, snareTime);
       body.frequency.exponentialRampToValueAtTime(125, snareTime + 0.065);
-      this.applyEnvelope(bg.gain, snareTime, 0.055, 0.075, 0.003);
+      this.applyEnvelope(bg.gain, snareTime, 0.085, 0.075, 0.003);
       body.connect(bg);
       bg.connect(dryBus);
       body.start(snareTime);
       body.stop(snareTime + 0.085);
 
       // Soft brushed snare noise
-      this.playFilteredNoise(ctx, dryBus, snareTime, 0.11, 0.072, 'bandpass', 1480, 1.15, 0.004);
+      this.playFilteredNoise(ctx, dryBus, snareTime, 0.11, 0.11, 'bandpass', 1480, 1.15, 0.004);
       if (sendBus) {
-        this.playFilteredNoise(ctx, sendBus, snareTime, 0.09, 0.025, 'bandpass', 1700, 1.2, 0.004);
+        this.playFilteredNoise(ctx, sendBus, snareTime, 0.09, 0.04, 'bandpass', 1700, 1.2, 0.004);
       }
     } else if (stepInBar === 15 && bar % 2 === 0) {
       // Subtle ghost brush hit
-      this.playFilteredNoise(ctx, dryBus, time + 0.006, 0.055, 0.024, 'bandpass', 1800, 1.3, 0.004);
+      this.playFilteredNoise(ctx, dryBus, time + 0.006, 0.055, 0.038, 'bandpass', 1800, 1.3, 0.004);
     }
 
     // Swung soft hi-hats & occasional open-hat breath
     if (stepInBar === 14 && (bar === 3 || bar === 7)) {
-      this.playFilteredNoise(ctx, dryBus, time, 0.16, 0.028, 'highpass', 5600, 0.7, 0.006);
+      this.playFilteredNoise(ctx, dryBus, time, 0.16, 0.045, 'highpass', 5600, 0.7, 0.006);
     } else if (stepInBar % 2 === 0) {
-      const hatVel = stepInBar % 4 === 0 ? 0.028 : 0.015;
+      const hatVel = stepInBar % 4 === 0 ? 0.044 : 0.024;
       this.playFilteredNoise(ctx, dryBus, time, 0.032, hatVel, 'highpass', 5900, 0.75, 0.002);
     }
 

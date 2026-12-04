@@ -107,13 +107,36 @@ export class GameAudio {
     return this.settings.muted;
   }
 
+  private onStateChange: (() => void) | null = null;
+  private unlockedAtMs = 0;
+
+  public setOnStateChange(cb: (() => void) | null): void {
+    this.onStateChange = cb;
+  }
+
+  public isUnlocked(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
   public setMuted(muted: boolean): void {
     this.setVolumes({ muted });
+    if (!muted) {
+      this.unlock();
+    }
   }
 
   public toggleMute(): boolean {
+    // If browser autoplay is still holding AudioContext suspended (or just unlocked
+    // on pointerdown of this exact same click), keep audio unmuted instead of muting.
+    if (!this.settings.muted && (!this.isUnlocked() || performance.now() - this.unlockedAtMs < 400)) {
+      this.unlock();
+      return false;
+    }
     const next = !this.settings.muted;
     this.setVolumes({ muted: next });
+    if (!next) {
+      this.unlock();
+    }
     return next;
   }
 
@@ -124,13 +147,27 @@ export class GameAudio {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.ctx.onstatechange = () => {
+          if (this.ctx?.state === 'running') {
+            this.unlockedAtMs = performance.now();
+          }
+          this.onStateChange?.();
+        };
       }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
     }
     this.ensureGraph();
     this.bindVisibilityLifecycle();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().then(() => {
+        this.unlockedAtMs = performance.now();
+        this.applyVolumeGains();
+        this.onStateChange?.();
+      }).catch(() => {
+        // Autoplay policy will unlock on the next user gesture.
+      });
+    } else if (this.ctx && this.ctx.state === 'running') {
+      this.applyVolumeGains();
+    }
   }
 
   private bindVisibilityLifecycle(): void {

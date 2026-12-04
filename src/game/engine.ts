@@ -908,14 +908,23 @@ export class GameEngine {
 
   private handleFirstAudioUnlock = (): void => {
     this.audio.unlock();
+    if (this.audio.isUnlocked()) {
+      this.emitHud(true);
+    }
   };
 
   private bindEvents(): void {
+    // Sync AudioContext state changes (suspended -> running) immediately to the UI
+    this.audio.setOnStateChange(() => {
+      this.emitHud(true);
+    });
     // Try unlocking immediately (plays right away if browser allows autoplay)
-    // and ensure the very first tap/click/key anywhere unlocks AudioContext.
+    // and ensure the very first click/tap/key anywhere unlocks AudioContext.
     this.audio.unlock();
     window.addEventListener('pointerdown', this.handleFirstAudioUnlock, { capture: true, passive: true });
     window.addEventListener('touchstart', this.handleFirstAudioUnlock, { capture: true, passive: true });
+    window.addEventListener('touchend', this.handleFirstAudioUnlock, { capture: true, passive: true });
+    window.addEventListener('click', this.handleFirstAudioUnlock, { capture: true, passive: true });
     window.addEventListener('keydown', this.handleFirstAudioUnlock, { capture: true, passive: true });
 
     window.addEventListener('resize', this.handleResize);
@@ -946,6 +955,7 @@ export class GameEngine {
   }
 
   public destroy(): void {
+    this.audio.setOnStateChange(null);
     this.audio.stopBgm();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -953,6 +963,8 @@ export class GameEngine {
     }
     window.removeEventListener('pointerdown', this.handleFirstAudioUnlock, { capture: true });
     window.removeEventListener('touchstart', this.handleFirstAudioUnlock, { capture: true });
+    window.removeEventListener('touchend', this.handleFirstAudioUnlock, { capture: true });
+    window.removeEventListener('click', this.handleFirstAudioUnlock, { capture: true });
     window.removeEventListener('keydown', this.handleFirstAudioUnlock, { capture: true });
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleResize);
@@ -6518,6 +6530,7 @@ export class GameEngine {
       combo: this.combo,
       raidTimeLeft: Math.max(0, raidSec),
       muted: this.audio.isMuted(),
+      audioUnlocked: this.audio.isUnlocked(),
       shopOpen: this.shopOpen,
       upgrades: { ...this.upgrades },
       viralOrdersLeft: this.viralOrdersLeft,

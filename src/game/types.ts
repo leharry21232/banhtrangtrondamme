@@ -664,6 +664,7 @@ export interface GameHudSnapshot {
   combo: number;
   raidTimeLeft: number;
   muted: boolean;
+  audioUnlocked: boolean;
   shopOpen: boolean;
   upgrades: ShopUpgrades;
   viralOrdersLeft: number;

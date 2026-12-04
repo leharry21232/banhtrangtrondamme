@@ -111,6 +111,7 @@ const INITIAL_HUD: GameHudSnapshot = {
   combo: 0,
   raidTimeLeft: 0,
   muted: false,
+  audioUnlocked: false,
   shopOpen: false,
   upgrades: {
     depToOng: false,
@@ -1678,12 +1679,28 @@ export default function App() {
           <button
             type="button"
             onClick={handleToggleMute}
-            aria-label={hud.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+            aria-label={
+              hud.muted
+                ? 'Bật âm thanh'
+                : !hud.audioUnlocked
+                ? 'Chạm để bật nhạc nền'
+                : 'Tắt âm thanh'
+            }
             style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))', right: 'max(0.75rem, env(safe-area-inset-right, 0px))' }}
-            className="fixed z-30 flex min-h-[44px] min-w-[44px] items-center gap-2 px-3.5 py-2 rounded-xl bg-[#181920]/90 hover:bg-[#272A36] border-2 border-[#111318] text-slate-100 text-xs font-semibold whitespace-nowrap cursor-pointer shadow-lg"
+            className={`fixed z-30 flex min-h-[44px] min-w-[44px] items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-[#111318] text-xs font-bold whitespace-nowrap cursor-pointer shadow-lg transition-colors ${
+              !hud.muted && !hud.audioUnlocked
+                ? 'bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111318] animate-pulse'
+                : 'bg-[#181920]/90 hover:bg-[#272A36] text-slate-100'
+            }`}
           >
             {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span className="hidden sm:inline">{hud.muted ? 'Đang Tắt Tiếng' : 'Âm Thanh Bật'}</span>
+            <span>
+              {hud.muted
+                ? 'Đang Tắt Tiếng'
+                : !hud.audioUnlocked
+                ? 'Chạm để bật nhạc nền'
+                : 'Nhạc Nền Bật'}
+            </span>
           </button>
 
           {/* Responsive 2-column Laptop Grid / 1-column Phone Stack */}

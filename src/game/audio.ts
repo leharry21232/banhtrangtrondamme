@@ -13,12 +13,13 @@ export interface AudioSettings {
   sfx: number; // 0..1
 }
 
-const STORAGE_KEY = 'gamehaha2_audio_settings';
+const STORAGE_KEY = 'gamehaha2_audio_settings_v2';
+const LEGACY_STORAGE_KEY = 'gamehaha2_audio_settings';
 const DEFAULT_SETTINGS: AudioSettings = {
   muted: false,
-  master: 0.95,
-  bgm: 0.85,
-  sfx: 0.85,
+  master: 1.0,
+  bgm: 0.95,
+  sfx: 0.9,
 };
 
 function clamp01(value: number): number {
@@ -72,6 +73,13 @@ export class GameAudio {
           bgm: typeof parsed.bgm === 'number' ? clamp01(parsed.bgm) : DEFAULT_SETTINGS.bgm,
           sfx: typeof parsed.sfx === 'number' ? clamp01(parsed.sfx) : DEFAULT_SETTINGS.sfx,
         };
+      }
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        const parsed = JSON.parse(legacy) as Partial<AudioSettings>;
+        if (typeof parsed.muted === 'boolean') {
+          return { ...DEFAULT_SETTINGS, muted: parsed.muted };
+        }
       }
     } catch {
       // Ignore storage errors
@@ -187,11 +195,11 @@ export class GameAudio {
     if (!this.ctx) return;
     if (!this.masterGain) {
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -12;
-      this.compressor.knee.value = 18;
-      this.compressor.ratio.value = 6;
-      this.compressor.attack.value = 0.003;
-      this.compressor.release.value = 0.14;
+      this.compressor.threshold.value = -9;
+      this.compressor.knee.value = 16;
+      this.compressor.ratio.value = 4.5;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.16;
 
       this.masterGain = this.ctx.createGain();
       this.bgmGain = this.ctx.createGain();
@@ -205,35 +213,35 @@ export class GameAudio {
       this.masterGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
 
-      // Warm tape-style signal chain for CHILL_LOFI (created once, zero per-note overhead)
+      // Warm musical bus for CHILL_LOFI / MYSTIC_TAROT (bright enough for laptop & phone speakers)
       this.lofiDryBus = this.ctx.createBiquadFilter();
       this.lofiDryBus.type = 'lowpass';
-      this.lofiDryBus.frequency.value = 3600;
-      this.lofiDryBus.Q.value = 0.55;
+      this.lofiDryBus.frequency.value = 5600;
+      this.lofiDryBus.Q.value = 0.5;
       this.lofiDryBus.connect(this.bgmDuckGain);
 
       this.lofiSendBus = this.ctx.createGain();
       this.lofiSendBus.gain.value = 1;
 
-      // 1) Dark stereo room reverb
+      // 1) Lush warm stereo room reverb
       const reverb = this.ctx.createConvolver();
-      reverb.buffer = this.createWarmReverbBuffer(this.ctx, 1.6, 2.7);
+      reverb.buffer = this.createWarmReverbBuffer(this.ctx, 1.75, 2.5);
       const reverbFilter = this.ctx.createBiquadFilter();
       reverbFilter.type = 'lowpass';
-      reverbFilter.frequency.value = 2100;
+      reverbFilter.frequency.value = 2600;
       const reverbWet = this.ctx.createGain();
-      reverbWet.gain.value = 0.42;
+      reverbWet.gain.value = 0.45;
       this.lofiSendBus.connect(reverb);
       reverb.connect(reverbFilter);
       reverbFilter.connect(reverbWet);
       reverbWet.connect(this.bgmDuckGain);
 
-      // 2) Dotted-eighth tape echo synced to 74 BPM (~0.608s)
+      // 2) Dotted-eighth tape echo synced to 78 BPM (~0.577s)
       const delay = this.ctx.createDelay(1.2);
-      delay.delayTime.value = (60 / 74) * 0.75;
+      delay.delayTime.value = (60 / 78) * 0.75;
       const delayFilter = this.ctx.createBiquadFilter();
       delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 1550;
+      delayFilter.frequency.value = 1850;
       const delayFeedback = this.ctx.createGain();
       delayFeedback.gain.value = 0.3;
       const delayWet = this.ctx.createGain();
@@ -387,11 +395,11 @@ export class GameAudio {
     }
 
     const baseVolMap: Record<Exclude<BgmMode, 'NONE'>, number> = {
-      CHILL_LOFI: 1.4,
-      CHAOTIC_RAID: 1.1,
-      RUSH_HOUR: 1.15,
-      MYSTIC_TAROT: 1.3,
-      BOSS_DUEL: 1.12,
+      CHILL_LOFI: 1.85,
+      CHAOTIC_RAID: 1.45,
+      RUSH_HOUR: 1.55,
+      MYSTIC_TAROT: 1.75,
+      BOSS_DUEL: 1.5,
     };
     const baseVol = baseVolMap[mode];
     this.setBgmDuckTarget(ducked ? baseVol * 0.45 : baseVol);
@@ -405,8 +413,8 @@ export class GameAudio {
       switch (this.bgmMode) {
         case 'CHILL_LOFI': {
           this.scheduleChillLofiStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
-          const baseStep = 60 / 74 / 4;
-          const swingOffset = this.bgmStep % 2 === 0 ? 0.022 : -0.022;
+          const baseStep = 60 / 78 / 4;
+          const swingOffset = this.bgmStep % 2 === 0 ? 0.018 : -0.018;
           this.bgmNextTime += baseStep + swingOffset;
           this.bgmStep = (this.bgmStep + 1) % 128;
           if (this.bgmStep === 0) {
@@ -438,6 +446,36 @@ export class GameAudio {
     }
   }
 
+  private playWarmPad(
+    ctx: AudioContext,
+    dryBus: AudioNode,
+    sendBus: AudioNode | null,
+    freqs: number[],
+    time: number,
+    duration: number,
+    velocity: number
+  ): void {
+    freqs.slice(0, 4).forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, time);
+      osc.detune.setValueAtTime((i - 1.5) * 7, time);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(680, time);
+      filter.frequency.linearRampToValueAtTime(920, time + duration * 0.45);
+      filter.frequency.exponentialRampToValueAtTime(480, time + duration);
+      this.applyEnvelope(g.gain, time, velocity, duration, 0.32);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(dryBus);
+      if (sendBus) g.connect(sendBus);
+      osc.start(time);
+      osc.stop(time + duration + 0.05);
+    });
+  }
+
   private playRhodesChord(
     ctx: AudioContext,
     dryBus: AudioNode,
@@ -449,11 +487,9 @@ export class GameAudio {
     step: number
   ): void {
     freqs.forEach((freq, i) => {
-      // Gentle human strum spread across chord notes
-      const t = time + i * 0.017;
-      const tapeDrift = Math.sin((step + i * 1.7) * 0.35) * 4.5;
+      const t = time + i * 0.016;
+      const tapeDrift = Math.sin((step + i * 1.7) * 0.35) * 4;
 
-      // Fundamental warm body
       const bodyOsc = ctx.createOscillator();
       const bodyFilter = ctx.createBiquadFilter();
       const bodyGain = ctx.createGain();
@@ -462,11 +498,11 @@ export class GameAudio {
       bodyOsc.detune.setValueAtTime(tapeDrift, t);
 
       bodyFilter.type = 'lowpass';
-      bodyFilter.frequency.setValueAtTime(i === 0 ? 700 : 1280, t);
-      bodyFilter.frequency.exponentialRampToValueAtTime(420, t + duration);
+      bodyFilter.frequency.setValueAtTime(i === 0 ? 900 : 1950, t);
+      bodyFilter.frequency.exponentialRampToValueAtTime(620, t + duration);
 
-      const noteAmp = i === 0 ? velocity * 1.15 : velocity * (1 - i * 0.08);
-      this.applyEnvelope(bodyGain.gain, t, noteAmp, duration, 0.028);
+      const noteAmp = i === 0 ? velocity * 1.15 : velocity * (1 - i * 0.06);
+      this.applyEnvelope(bodyGain.gain, t, noteAmp, duration, 0.02);
 
       bodyOsc.connect(bodyFilter);
       bodyFilter.connect(bodyGain);
@@ -475,15 +511,14 @@ export class GameAudio {
       bodyOsc.start(t);
       bodyOsc.stop(t + duration + 0.04);
 
-      // Soft Rhodes bell/tine shimmer (fast decay 2nd harmonic)
       if (i > 0) {
         const tineOsc = ctx.createOscillator();
         const tineGain = ctx.createGain();
         tineOsc.type = 'sine';
         tineOsc.frequency.setValueAtTime(freq * 2, t);
         tineOsc.detune.setValueAtTime(tapeDrift + 2, t);
-        const tineDur = Math.min(0.28, duration * 0.35);
-        this.applyEnvelope(tineGain.gain, t, noteAmp * 0.24, tineDur, 0.008);
+        const tineDur = Math.min(0.32, duration * 0.35);
+        this.applyEnvelope(tineGain.gain, t, noteAmp * 0.28, tineDur, 0.006);
         tineOsc.connect(tineGain);
         tineGain.connect(dryBus);
         if (sendBus) tineGain.connect(sendBus);
@@ -491,6 +526,33 @@ export class GameAudio {
         tineOsc.stop(t + tineDur + 0.03);
       }
     });
+  }
+
+  private playGuitarPluck(
+    ctx: AudioContext,
+    dryBus: AudioNode,
+    sendBus: AudioNode | null,
+    freq: number,
+    time: number,
+    duration: number,
+    velocity: number
+  ): void {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, time);
+    osc.detune.setValueAtTime((Math.random() - 0.5) * 3, time);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, time);
+    filter.frequency.exponentialRampToValueAtTime(780, time + duration);
+    this.applyEnvelope(g.gain, time, velocity, duration, 0.006);
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(dryBus);
+    if (sendBus) g.connect(sendBus);
+    osc.start(time);
+    osc.stop(time + duration + 0.03);
   }
 
   private playLofiBass(
@@ -502,19 +564,25 @@ export class GameAudio {
     velocity: number
   ): void {
     const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const g = ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(freq, time);
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(freq, time);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(290, time);
-    filter.frequency.exponentialRampToValueAtTime(140, time + duration);
-    this.applyEnvelope(g.gain, time, velocity, duration, 0.018);
+    filter.frequency.setValueAtTime(420, time);
+    filter.frequency.exponentialRampToValueAtTime(180, time + duration);
+    this.applyEnvelope(g.gain, time, velocity, duration, 0.012);
     osc.connect(filter);
+    sub.connect(g);
     filter.connect(g);
     g.connect(dryBus);
     osc.start(time);
+    sub.start(time);
     osc.stop(time + duration + 0.03);
+    sub.stop(time + duration + 0.03);
   }
 
   private playLofiMelodyNote(
@@ -526,34 +594,45 @@ export class GameAudio {
     duration: number,
     velocity: number
   ): void {
-    const t = time + 0.004; // Tiny human pocket
+    const t = time + 0.004;
     const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const g = ctx.createGain();
-    osc.type = 'sine';
+    osc.type = 'triangle';
+    osc2.type = 'sine';
     osc.frequency.setValueAtTime(freq, t);
-    osc.detune.setValueAtTime((Math.random() - 0.5) * 4, t);
+    osc2.frequency.setValueAtTime(freq, t);
+    osc2.detune.setValueAtTime(5, t);
+
+    // Gentle singing vibrato on longer notes
+    if (duration >= 0.45) {
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(5.2, t);
+      lfoGain.gain.setValueAtTime(0, t);
+      lfoGain.gain.linearRampToValueAtTime(6, t + Math.min(0.25, duration * 0.45));
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.detune);
+      lfoGain.connect(osc2.detune);
+      lfo.start(t);
+      lfo.stop(t + duration + 0.05);
+    }
+
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1650, t);
-    this.applyEnvelope(g.gain, t, velocity, duration, 0.016);
+    filter.frequency.setValueAtTime(2600, t);
+    filter.frequency.exponentialRampToValueAtTime(1400, t + duration);
+    this.applyEnvelope(g.gain, t, velocity, duration, 0.015);
     osc.connect(filter);
+    osc2.connect(filter);
     filter.connect(g);
     g.connect(dryBus);
     if (sendBus) g.connect(sendBus);
     osc.start(t);
-    osc.stop(t + duration + 0.04);
-
-    // Subtle soft harmonic pluck for warm kalimba/epiano feel
-    const over = ctx.createOscillator();
-    const og = ctx.createGain();
-    over.type = 'triangle';
-    over.frequency.setValueAtTime(freq * 2, t);
-    this.applyEnvelope(og.gain, t, velocity * 0.16, Math.min(0.18, duration * 0.4), 0.008);
-    over.connect(og);
-    og.connect(dryBus);
-    if (sendBus) og.connect(sendBus);
-    over.start(t);
-    over.stop(t + Math.min(0.22, duration * 0.45));
+    osc2.start(t);
+    osc.stop(t + duration + 0.05);
+    osc2.stop(t + duration + 0.05);
   }
 
   private scheduleChillLofiStep(ctx: AudioContext, bus: GainNode, step: number, time: number): void {
@@ -562,8 +641,8 @@ export class GameAudio {
     const bar = Math.floor(step / 16); // 0..7 (8-bar progression)
     const stepInBar = step % 16;
 
-    // 8-bar cozy Saigon evening lofi progression:
-    // Fmaj9 -> Em7(11) -> Dm9 -> Cmaj9 -> Fmaj9 -> G13 -> Em7 / A7b13 -> Dm9 / G9sus4
+    // 8-bar cozy Saigon acoustic/lofi song progression:
+    // Fmaj9 -> Em7(11) -> Dm9 -> Cmaj9 -> Fmaj9 -> G13 -> Em7 / A7 -> Dm9 / G9sus4
     const barChords: number[][] = [
       [174.61, 261.63, 329.63, 392.0, 440.0], // 0: Fmaj9
       [164.81, 246.94, 293.66, 329.63, 392.0], // 1: Em7(11)
@@ -575,66 +654,101 @@ export class GameAudio {
       [146.83, 261.63, 329.63, 349.23, 440.0], // 7a: Dm9
     ];
     const barHalfChords: Record<number, number[]> = {
-      6: [110.0, 220.0, 277.18, 329.63, 392.0], // 6b: A7 (turnaround)
-      7: [196.0, 261.63, 293.66, 349.23, 440.0], // 7b: G9sus4 -> Fmaj9
+      6: [110.0, 220.0, 277.18, 329.63, 392.0], // 6b: A7
+      7: [196.0, 261.63, 293.66, 349.23, 440.0], // 7b: G9sus4
     };
+    const activeChord = stepInBar >= 8 && barHalfChords[bar] ? barHalfChords[bar] : barChords[bar];
 
-    // 1) Warm Rhodes electric piano chords
+    // 1) Continuous warm string/pad bed + Rhodes chords
     if (stepInBar === 0) {
       const hasSplit = Boolean(barHalfChords[bar]);
-      const dur = hasSplit ? 1.55 : 2.95;
-      this.playRhodesChord(ctx, dryBus, sendBus, barChords[bar], time, dur, 0.09, step);
+      const dur = hasSplit ? 1.55 : 3.05;
+      this.playWarmPad(ctx, dryBus, sendBus, barChords[bar], time, dur, 0.042);
+      this.playRhodesChord(ctx, dryBus, sendBus, barChords[bar], time, dur, 0.1, step);
     } else if (stepInBar === 8 && barHalfChords[bar]) {
-      this.playRhodesChord(ctx, dryBus, sendBus, barHalfChords[bar], time, 1.55, 0.082, step);
+      this.playWarmPad(ctx, dryBus, sendBus, barHalfChords[bar], time, 1.55, 0.038);
+      this.playRhodesChord(ctx, dryBus, sendBus, barHalfChords[bar], time, 1.55, 0.095, step);
     } else if (stepInBar === 14 && (bar === 1 || bar === 3 || bar === 5)) {
-      // Gentle syncopated Rhodes anticipation
       const nextChord = barChords[(bar + 1) % 8];
-      this.playRhodesChord(ctx, dryBus, sendBus, nextChord.slice(1), time, 0.45, 0.045, step);
+      this.playRhodesChord(ctx, dryBus, sendBus, nextChord.slice(1), time, 0.48, 0.055, step);
     }
 
-    // 2) Warm sub/upright bassline (dry bus only for clean low-end)
-    const bassRoots = [87.31, 82.41, 73.42, 65.41, 87.31, 98.0, 82.41, 73.42]; // F2 E2 D2 C2 F2 G2 E2 D2
-    const bassSplitRoots: Record<number, number> = { 6: 55.0, 7: 98.0 }; // A1, G2
+    // 2) Flowing acoustic guitar / electric piano fingerpicking arpeggio (keeps the song alive!)
+    const arpMap: Record<number, number> = {
+      2: 1,
+      4: 2,
+      6: 3,
+      8: 4,
+      10: 3,
+      12: 2,
+      14: 1,
+    };
+    const arpIdx = arpMap[stepInBar];
+    if (arpIdx !== undefined && activeChord[arpIdx]) {
+      const arpVel = stepInBar === 8 ? 0.068 : 0.052;
+      this.playGuitarPluck(ctx, dryBus, sendBus, activeChord[arpIdx], time, 0.42, arpVel);
+    }
+
+    // 3) Melodic warm bassline (dry bus only for tight low-end)
+    const bassRoots = [87.31, 82.41, 73.42, 65.41, 87.31, 98.0, 82.41, 73.42];
+    const bassSplitRoots: Record<number, number> = { 6: 55.0, 7: 98.0 };
     if (stepInBar === 0) {
-      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 1.1, 0.27);
+      this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 0.95, 0.24);
+    } else if (stepInBar === 6 && !bassSplitRoots[bar]) {
+      this.playLofiBass(ctx, dryBus, bassRoots[bar] * 1.5, time, 0.45, 0.16);
     } else if (stepInBar === 8 && bassSplitRoots[bar]) {
-      this.playLofiBass(ctx, dryBus, bassSplitRoots[bar], time, 1.05, 0.25);
+      this.playLofiBass(ctx, dryBus, bassSplitRoots[bar], time, 0.95, 0.23);
     } else if (stepInBar === 10 && !bassSplitRoots[bar]) {
       this.playLofiBass(ctx, dryBus, bassRoots[bar], time, 0.55, 0.2);
     } else if (stepInBar === 14) {
       const passing = bassSplitRoots[bar] ? bassSplitRoots[bar] * 1.5 : bassRoots[bar] * 1.5;
-      this.playLofiBass(ctx, dryBus, passing, time, 0.34, 0.16);
+      this.playLofiBass(ctx, dryBus, passing, time, 0.36, 0.17);
     }
 
-    // 3) Dreamy top-line melody (alternates Phrase A and Phrase B across 16 bars)
-    const melodyA: Record<number, [number, number]> = {
-      4: [659.25, 0.65], 10: [587.33, 0.55], 14: [523.25, 0.5],
-      20: [587.33, 0.7], 26: [493.88, 0.65],
-      34: [523.25, 0.55], 38: [587.33, 0.6], 42: [659.25, 0.75],
-      50: [587.33, 0.55], 54: [523.25, 0.85],
-      68: [659.25, 0.6], 72: [783.99, 0.7], 78: [659.25, 0.55],
-      84: [587.33, 0.65], 90: [659.25, 0.6],
-      98: [783.99, 0.6], 104: [659.25, 0.55], 110: [587.33, 0.55],
-      116: [523.25, 0.65], 122: [587.33, 0.75],
+    // 4) Expressive singing 16-bar melody (connected musical phrases, A = Verse, B = Chorus)
+    const melodyVerse: Record<number, [number, number]> = {
+      // Bar 0 (Fmaj9): E5 - G5 - A5 - G5 - E5
+      0: [659.25, 0.38], 2: [783.99, 0.38], 4: [880.0, 0.72], 10: [783.99, 0.42], 12: [659.25, 0.55],
+      // Bar 1 (Em7): D5 - E5 - G5 - E5
+      16: [587.33, 0.42], 18: [659.25, 0.42], 20: [783.99, 0.85], 28: [659.25, 0.48],
+      // Bar 2 (Dm9): C5 - D5 - E5 - F5 - E5 - D5
+      32: [523.25, 0.38], 34: [587.33, 0.38], 36: [659.25, 0.52], 40: [698.46, 0.42], 42: [659.25, 0.42], 44: [587.33, 0.62],
+      // Bar 3 (Cmaj9): E5 - D5 - C5 (long singing rest)
+      48: [659.25, 0.45], 50: [587.33, 0.45], 52: [523.25, 1.15],
+      // Bar 4 (Fmaj9): A5 - G5 - E5 - D5 - E5
+      64: [880.0, 0.52], 68: [783.99, 0.42], 70: [659.25, 0.42], 72: [587.33, 0.45], 76: [659.25, 0.6],
+      // Bar 5 (G13): G5 - A5 - B5 - A5 - G5
+      80: [783.99, 0.38], 82: [880.0, 0.42], 84: [987.77, 0.72], 90: [880.0, 0.42], 92: [783.99, 0.55],
+      // Bar 6 (Em7 -> A7): G5 - E5 - D5 -> C#5 - E5
+      96: [783.99, 0.45], 98: [659.25, 0.45], 100: [587.33, 0.52], 104: [554.37, 0.55], 108: [659.25, 0.55],
+      // Bar 7 (Dm9 -> G9sus4): F5 - E5 - D5 - C5 - D5
+      112: [698.46, 0.42], 114: [659.25, 0.42], 116: [587.33, 0.58], 122: [523.25, 0.38], 124: [587.33, 0.68],
     };
-    const melodyB: Record<number, [number, number]> = {
-      2: [783.99, 0.55], 6: [659.25, 0.6], 12: [587.33, 0.65],
-      18: [659.25, 0.55], 24: [587.33, 0.6], 28: [493.88, 0.65],
-      36: [440.0, 0.65], 40: [523.25, 0.6], 44: [587.33, 0.7],
-      52: [659.25, 0.65], 58: [523.25, 0.8],
-      66: [783.99, 0.55], 70: [880.0, 0.65], 76: [783.99, 0.6],
-      82: [659.25, 0.6], 88: [587.33, 0.75],
-      100: [659.25, 0.6], 106: [554.37, 0.6],
-      114: [587.33, 0.6], 120: [523.25, 0.55], 124: [440.0, 0.8],
+    const melodyChorus: Record<number, [number, number]> = {
+      // Bar 0 (Fmaj9): C6 - B5 - A5 - G5 - A5
+      0: [1046.5, 0.48], 4: [987.77, 0.38], 6: [880.0, 0.48], 10: [783.99, 0.38], 12: [880.0, 0.65],
+      // Bar 1 (Em7): G5 - E5 - D5 - E5 - G5
+      16: [783.99, 0.48], 20: [659.25, 0.42], 22: [587.33, 0.42], 24: [659.25, 0.52], 28: [783.99, 0.52],
+      // Bar 2 (Dm9): A5 - G5 - F5 - E5 - D5
+      32: [880.0, 0.48], 36: [783.99, 0.4], 38: [698.46, 0.42], 40: [659.25, 0.52], 44: [587.33, 0.65],
+      // Bar 3 (Cmaj9): E5 - G5 - C6 (soaring hold)
+      48: [659.25, 0.42], 50: [783.99, 0.42], 52: [1046.5, 1.1],
+      // Bar 4 (Fmaj9): A5 - C6 - B5 - A5 - G5
+      64: [880.0, 0.42], 66: [1046.5, 0.48], 70: [987.77, 0.42], 72: [880.0, 0.48], 76: [783.99, 0.58],
+      // Bar 5 (G13): G5 - A5 - G5 - F5 - E5
+      80: [783.99, 0.42], 82: [880.0, 0.48], 86: [783.99, 0.42], 88: [698.46, 0.48], 92: [659.25, 0.58],
+      // Bar 6 (Em7 -> A7): E5 - G5 - B5 -> A5 - G5
+      96: [659.25, 0.42], 98: [783.99, 0.42], 100: [987.77, 0.58], 104: [880.0, 0.52], 108: [783.99, 0.55],
+      // Bar 7 (Dm9 -> G9sus4): F5 - E5 - D5 - E5 - C5
+      112: [698.46, 0.45], 116: [659.25, 0.42], 118: [587.33, 0.45], 122: [659.25, 0.42], 124: [523.25, 0.78],
     };
-    const melEntry = (this.lofiCycle === 0 ? melodyA : melodyB)[step];
+    const melEntry = (this.lofiCycle === 0 ? melodyVerse : melodyChorus)[step];
     if (melEntry) {
       const [melFreq, melDur] = melEntry;
-      this.playLofiMelodyNote(ctx, dryBus, sendBus, melFreq, time, melDur, 0.1);
+      this.playLofiMelodyNote(ctx, dryBus, sendBus, melFreq, time, melDur, 0.13);
     }
 
-    // 4) Dusty boom-bap lofi drums
-    // Soft warm kick
+    // 5) Full, punchy chill lofi groove drums
     const isKick =
       stepInBar === 0 ||
       stepInBar === 7 ||
@@ -644,61 +758,59 @@ export class GameAudio {
       const kickOsc = ctx.createOscillator();
       const kickGain = ctx.createGain();
       kickOsc.type = 'sine';
-      kickOsc.frequency.setValueAtTime(98, time);
-      kickOsc.frequency.exponentialRampToValueAtTime(41, time + 0.14);
-      const kickVel = stepInBar === 0 ? 0.32 : stepInBar === 15 ? 0.16 : 0.22;
-      this.applyEnvelope(kickGain.gain, time, kickVel, 0.19, 0.005);
+      kickOsc.frequency.setValueAtTime(132, time);
+      kickOsc.frequency.exponentialRampToValueAtTime(44, time + 0.13);
+      const kickVel = stepInBar === 0 ? 0.36 : stepInBar === 15 ? 0.18 : 0.25;
+      this.applyEnvelope(kickGain.gain, time, kickVel, 0.19, 0.004);
       kickOsc.connect(kickGain);
       kickGain.connect(dryBus);
       kickOsc.start(time);
       kickOsc.stop(time + 0.21);
     }
 
-    // Laid-back brushed snare (slightly late pocket +8ms)
     if (stepInBar === 4 || stepInBar === 12) {
-      const snareTime = time + 0.008;
-      // Warm wood/body thump
+      const snareTime = time + 0.007;
       const body = ctx.createOscillator();
       const bg = ctx.createGain();
       body.type = 'triangle';
-      body.frequency.setValueAtTime(185, snareTime);
+      body.frequency.setValueAtTime(195, snareTime);
       body.frequency.exponentialRampToValueAtTime(125, snareTime + 0.065);
-      this.applyEnvelope(bg.gain, snareTime, 0.085, 0.075, 0.003);
+      this.applyEnvelope(bg.gain, snareTime, 0.11, 0.08, 0.003);
       body.connect(bg);
       bg.connect(dryBus);
       body.start(snareTime);
-      body.stop(snareTime + 0.085);
+      body.stop(snareTime + 0.09);
 
-      // Soft brushed snare noise
-      this.playFilteredNoise(ctx, dryBus, snareTime, 0.11, 0.11, 'bandpass', 1480, 1.15, 0.004);
+      this.playFilteredNoise(ctx, dryBus, snareTime, 0.12, 0.14, 'bandpass', 1750, 1.05, 0.003);
       if (sendBus) {
-        this.playFilteredNoise(ctx, sendBus, snareTime, 0.09, 0.04, 'bandpass', 1700, 1.2, 0.004);
+        this.playFilteredNoise(ctx, sendBus, snareTime, 0.1, 0.055, 'bandpass', 1900, 1.1, 0.003);
       }
     } else if (stepInBar === 15 && bar % 2 === 0) {
-      // Subtle ghost brush hit
-      this.playFilteredNoise(ctx, dryBus, time + 0.006, 0.055, 0.038, 'bandpass', 1800, 1.3, 0.004);
+      this.playFilteredNoise(ctx, dryBus, time + 0.005, 0.055, 0.048, 'bandpass', 1850, 1.2, 0.004);
     }
 
-    // Swung soft hi-hats & occasional open-hat breath
+    // Soft steady shaker + swung hi-hats
     if (stepInBar === 14 && (bar === 3 || bar === 7)) {
-      this.playFilteredNoise(ctx, dryBus, time, 0.16, 0.045, 'highpass', 5600, 0.7, 0.006);
+      this.playFilteredNoise(ctx, dryBus, time, 0.16, 0.055, 'highpass', 5400, 0.7, 0.005);
     } else if (stepInBar % 2 === 0) {
-      const hatVel = stepInBar % 4 === 0 ? 0.044 : 0.024;
-      this.playFilteredNoise(ctx, dryBus, time, 0.032, hatVel, 'highpass', 5900, 0.75, 0.002);
+      const hatVel = stepInBar % 4 === 0 ? 0.055 : 0.032;
+      this.playFilteredNoise(ctx, dryBus, time, 0.034, hatVel, 'highpass', 5800, 0.75, 0.002);
+    } else {
+      this.playFilteredNoise(ctx, dryBus, time, 0.025, 0.018, 'bandpass', 5200, 1.2, 0.003);
     }
 
-    // 5) Delicate vinyl crackle texture (very subtle analog warmth)
-    if (Math.random() < 0.22) {
-      const popOffset = Math.random() * 0.12;
+    // 6) Subtle vinyl warmth
+    if (Math.random() < 0.18) {
+      const popOffset = Math.random() * 0.1;
       this.playFilteredNoise(
         ctx,
         dryBus,
         time + popOffset,
+        0.012,
         0.014,
-        0.012 + Math.random() * 0.012,
         'bandpass',
-        4200 + Math.random() * 2400,
-        2.5,
+        4400 + Math.random() * 2200,
+        2.4,
         0.001
       );
     }

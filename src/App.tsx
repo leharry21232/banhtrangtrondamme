@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, Pause, Play, RotateCcw, Home, Store, X, Check, Newspaper, TrendingUp, TrendingDown, Truck, Zap, Wrench, Scissors, Clock, LogOut, Map as MapIcon, Swords, Shield, Sparkles, Users, AlertTriangle, Trash2, Megaphone, Smartphone } from 'lucide-react';
 import { GameEngine } from './game/engine';
-import { TesterPanel } from './TesterPanel';
 import { MobileGameHub } from './MobileGameHub';
 import { ShopModal } from './ShopModal';
 import { NeighborhoodMapView } from './game/neighborhood/NeighborhoodMapView';
@@ -10,7 +9,7 @@ import { useInputCapabilities } from './game/useInputCapabilities';
 import { BASE_MARKET_PRICES, ELEMENT_META, RAW_INGREDIENTS } from './game/orders';
 import { DECORATIONS, getUnlockedSkills } from './game/progression';
 import { findNearbyWorldLocation, getNeighborhoodEvent, getNeighborhoodDialogue, isNeighborhoodDialogueLocationId, getVendorLocation, CURIOUS_CART_VISITOR_EVENT, getNeighborhoodHelpQuestAction, NEIGHBORHOOD_HELP_QUEST, getNeighborhoodParcelQuestAction, getNeighborhoodQuestFollowUpDialogue, NEIGHBORHOOD_PARCEL_QUEST, NPC_MINI_QUESTS, getNpcMiniQuestProgress, VENDOR_MAP_SPOTS, getWorldMovementDelta, moveWorldPlayer, type NeighborhoodHelpQuestStatus, type NeighborhoodParcelQuestStatus, type NpcMiniQuestId, type WorldInteractable } from './game/world';
-import type { BestRecord, CityDistrictId, CustomerType, GameHudSnapshot, RawIngredientId, ShopItemId, StallStage, TarotCardId, TycoonPolicyId, VehicleLevel, WireColorId } from './game/types';
+import type { BestRecord, CityDistrictId, GameHudSnapshot, RawIngredientId, ShopItemId, StallStage, TarotCardId, TycoonPolicyId, VehicleLevel, WireColorId } from './game/types';
 import heroBgUrl from './assets/images/saigon_sidewalk_hero_1794649926456.jpg';
 
 const STORAGE_KEY = 'banh_trang_tron_sinh_ton_record_v1';
@@ -345,10 +344,15 @@ function loadBestRecord(): BestRecord {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { bestMoney: 0, bestOrders: 0 };
-    const parsed = JSON.parse(raw) as Partial<BestRecord>;
+    const parsed = JSON.parse(raw) as Partial<BestRecord> | null;
+    if (!parsed || typeof parsed !== 'object') return { bestMoney: 0, bestOrders: 0 };
     return {
-      bestMoney: typeof parsed.bestMoney === 'number' ? parsed.bestMoney : 0,
-      bestOrders: typeof parsed.bestOrders === 'number' ? parsed.bestOrders : 0,
+      bestMoney: typeof parsed.bestMoney === 'number' && Number.isFinite(parsed.bestMoney)
+        ? Math.max(0, Math.floor(parsed.bestMoney))
+        : 0,
+      bestOrders: typeof parsed.bestOrders === 'number' && Number.isFinite(parsed.bestOrders)
+        ? Math.max(0, Math.floor(parsed.bestOrders))
+        : 0,
     };
   } catch {
     return { bestMoney: 0, bestOrders: 0 };
@@ -447,7 +451,6 @@ export default function App() {
 
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
   const [dismissedNpcEncounterKey, setDismissedNpcEncounterKey] = useState<string | null>(null);
-  const [testerPanelOpen, setTesterPanelOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1');
   const npcEncounterKey = hud.npcEncounter
     ? `${hud.npcEncounter.name}:${hud.npcEncounter.role}:${hud.npcEncounter.dialogue}`
     : null;
@@ -706,18 +709,6 @@ export default function App() {
       saveBestRecord(next);
     }
   }, [hud.money, hud.ordersServed, bestRecord.bestMoney, bestRecord.bestOrders]);
-
-  // Toggle Tester Panel with F2. Query string ?debug=1 opens it on load.
-  useEffect(() => {
-    const onDebugKey = (event: KeyboardEvent) => {
-      if (event.code !== 'F2') return;
-      event.preventDefault();
-      event.stopPropagation();
-      setTesterPanelOpen((open) => !open);
-    };
-    window.addEventListener('keydown', onDebugKey);
-    return () => window.removeEventListener('keydown', onDebugKey);
-  }, []);
 
   // Enter / Space starts game on Title Screen; Checkout modal keyboard shortcuts
   useEffect(() => {
@@ -4105,19 +4096,6 @@ export default function App() {
           </div>
         </div>
       )}
-      {testerPanelOpen && <TesterPanel
-        hud={hud}
-        onClose={() => setTesterPanelOpen(false)}
-        onSetMoney={(value) => engineRef.current?.debugSetMoney(value)}
-        onSetProgress={(level, xp) => engineRef.current?.debugSetProgress(level, xp)}
-        onSetStoryStats={(orders, earnings) => engineRef.current?.debugSetStoryStats(orders, earnings)}
-        onSetDayTime={(seconds) => engineRef.current?.debugSetDayTime(seconds)}
-        onQueueCustomer={(type: CustomerType) => engineRef.current?.debugQueueCustomer(type) ?? false}
-        onTriggerRain={() => engineRef.current?.debugTriggerRain() ?? false}
-        worldPosition={worldPlayer}
-        onOpenWorld={() => { setTesterPanelOpen(false); setWorldHubOpen(true); setWorldPanel(null); }}
-        onTeleportWorld={(x, y) => updateWorldPlayerPosition({ x, y })}
-      />}
     </div>
   );
 }

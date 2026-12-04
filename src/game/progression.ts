@@ -285,8 +285,10 @@ export function loadPlayerProgress(storage?: Pick<Storage, 'getItem'>): PlayerPr
   try {
     const raw = storage.getItem('banh_trang_player_progress_v1');
     if (!raw) return INITIAL_PLAYER_PROGRESS;
-    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    const parsed = JSON.parse(raw) as Partial<PlayerProgress> | null;
     if (
+      !parsed ||
+      typeof parsed !== 'object' ||
       parsed.version !== 1 ||
       !Number.isInteger(parsed.level) ||
       (parsed.level ?? 0) < 1 ||
@@ -311,16 +313,24 @@ export function loadPlayerProgress(storage?: Pick<Storage, 'getItem'>): PlayerPr
       }
     }
 
+    const lifetimeEarnings = Number.isFinite(parsed.lifetimeEarnings)
+      ? Math.max(0, Math.floor(parsed.lifetimeEarnings ?? 0))
+      : 0;
+    const completedOrders = Number.isFinite(parsed.completedOrders)
+      ? Math.max(0, Math.floor(parsed.completedOrders ?? 0))
+      : 0;
+
     return {
-      ...INITIAL_PLAYER_PROGRESS,
-      ...parsed,
-      lifetimeEarnings: Number.isFinite(parsed.lifetimeEarnings) ? Math.max(0, Math.floor(parsed.lifetimeEarnings ?? 0)) : 0,
-      completedOrders: Number.isFinite(parsed.completedOrders) ? Math.max(0, Math.floor(parsed.completedOrders ?? 0)) : 0,
+      version: 1,
+      level: parsed.level as number,
+      xp: Math.floor(parsed.xp as number),
+      lifetimeEarnings,
+      completedOrders,
       wallet: Number.isFinite(parsed.wallet)
         ? (
           Math.floor(parsed.wallet ?? 120000) === 0 &&
-          (parsed.lifetimeEarnings ?? 0) === 0 &&
-          (parsed.completedOrders ?? 0) === 0
+          lifetimeEarnings === 0 &&
+          completedOrders === 0
             ? INITIAL_PLAYER_PROGRESS.wallet
             : Math.max(0, Math.floor(parsed.wallet ?? 120000))
         )

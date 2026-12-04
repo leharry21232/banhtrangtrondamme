@@ -750,8 +750,16 @@ export class GameEngine {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SESSION_SAVE_KEY) : null;
       if (!raw) return false;
-      const save = JSON.parse(raw) as Partial<SessionSaveSnapshot>;
-      return save.version === 1 && Number.isFinite(save.day) && Number.isFinite(save.money) && !!save.inventory;
+      const save = JSON.parse(raw) as Partial<SessionSaveSnapshot> | null;
+      return (
+        !!save &&
+        typeof save === 'object' &&
+        save.version === 1 &&
+        Number.isFinite(save.day) &&
+        Number.isFinite(save.money) &&
+        !!save.inventory &&
+        typeof save.inventory === 'object'
+      );
     } catch {
       return false;
     }
@@ -759,113 +767,6 @@ export class GameEngine {
 
   public dismissTutorial(): void {
     this.tutorialMode = false;
-    this.emitHud(true);
-  }
-
-  /** Debug-only controls called by the Tester Panel; all values are clamped. */
-  /** Queue a selected customer into the waiting line for controlled gameplay tests. */
-  public debugQueueCustomer(type: CustomerType): boolean {
-    if (
-      this.screen !== 'PLAYING' ||
-      this.phase !== 'COOKING' ||
-      this.shopOpen ||
-      this.checkout.active ||
-      this.rainEvent.active ||
-      this.bossFight.active ||
-      this.wuxiaCombat.active ||
-      this.tiktokQte.active ||
-      this.flowRhythm.active ||
-      this.diyMalfunction.active ||
-      this.baziReading.active ||
-      this.tarot.active ||
-      this.roomHunters.active ||
-      this.landlady.sweeping ||
-      this.lotterySeller.active ||
-      this.rippedBag.active ||
-      this.bocPhotTimer > 0 ||
-      this.sauceSplatterWipes > 0
-    ) return false;
-
-    const basicTypes: CustomerType[] = ['STUDENT', 'NINJA_LEAD', 'OFFICE', 'APP_SHIPPER'];
-    const canGenZ = this.playerProgress.level >= 3 && (this.playerProgress.stallStage ?? 1) >= 2 && (this.upgrades.ledRgb || this.upgrades.cursedMenu);
-    if (!basicTypes.includes(type) && !(type === 'GEN_Z' && canGenZ)) {
-      return false;
-    }
-
-    if (this.waitingCustomers.length === 0) {
-      this.waitingCustomers.push(this.createWaitingCustomer(type));
-    } else {
-      // Replace the last queued customer rather than growing the queue or bypassing spawn pacing.
-      this.waitingCustomers[this.waitingCustomers.length - 1] = this.createWaitingCustomer(type);
-    }
-    this.emitHud(true);
-    return true;
-  }
-
-  /** Trigger the existing short Saigon-rain event only during an uninterrupted cooking phase. */
-  public debugTriggerRain(): boolean {
-    if (
-      this.screen !== 'PLAYING' ||
-      this.phase !== 'COOKING' ||
-      this.shopOpen ||
-      this.checkout.active ||
-      this.rainEvent.active ||
-      this.bossFight.active ||
-      this.wuxiaCombat.active ||
-      this.tiktokQte.active ||
-      this.flowRhythm.active ||
-      this.diyMalfunction.active ||
-      this.baziReading.active ||
-      this.tarot.active ||
-      this.roomHunters.active ||
-      this.landlady.sweeping ||
-      this.lotterySeller.active ||
-      this.rippedBag.active ||
-      this.bocPhotTimer > 0 ||
-      this.sauceSplatterWipes > 0 ||
-      !this.order
-    ) return false;
-
-    this.startSaigonRain();
-    this.emitHud(true);
-    return true;
-  }
-
-  public debugSetMoney(value: number): void {
-    if (!Number.isFinite(value)) return;
-    this.money = Math.max(0, Math.min(999999999, Math.floor(value)));
-    this.playerProgress = { ...this.playerProgress, wallet: this.money };
-    savePlayerProgress(this.playerProgress, typeof window !== 'undefined' ? window.localStorage : undefined);
-    this.persistSession();
-    this.emitHud(true);
-  }
-
-  public debugSetProgress(levelValue: number, xpValue: number): void {
-    if (!Number.isFinite(levelValue) || !Number.isFinite(xpValue)) return;
-    const level = Math.max(1, Math.min(100, Math.floor(levelValue)));
-    const xp = Math.max(0, Math.min(xpRequiredForLevel(level) - 1, Math.floor(xpValue)));
-    this.playerProgress = { ...this.playerProgress, level, xp };
-    savePlayerProgress(this.playerProgress, typeof window !== 'undefined' ? window.localStorage : undefined);
-    this.emitHud(true);
-  }
-
-  /** Set lifetime counters for deterministic story-mission testing in the Tester Panel. */
-  public debugSetStoryStats(completedOrdersValue: number, lifetimeEarningsValue: number): void {
-    if (!Number.isFinite(completedOrdersValue) || !Number.isFinite(lifetimeEarningsValue)) return;
-    this.playerProgress = {
-      ...this.playerProgress,
-      completedOrders: Math.max(0, Math.min(999999999, Math.floor(completedOrdersValue))),
-      lifetimeEarnings: Math.max(0, Math.min(999999999999, Math.floor(lifetimeEarningsValue))),
-    };
-    savePlayerProgress(this.playerProgress, typeof window !== 'undefined' ? window.localStorage : undefined);
-    this.emitHud(true);
-  }
-
-  public debugSetDayTime(secondsLeft: number): void {
-    if (!Number.isFinite(secondsLeft)) return;
-    this.dayTimeLeft = Math.max(0, Math.min(this.dayDuration, Math.floor(secondsLeft)));
-    this.dayElapsedTime = this.dayDuration - this.dayTimeLeft;
-    this.persistSession();
     this.emitHud(true);
   }
 
@@ -881,43 +782,93 @@ export class GameEngine {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SESSION_SAVE_KEY) : null;
       if (!raw) return false;
-      const save = JSON.parse(raw) as Partial<SessionSaveSnapshot>;
-      if (save.version !== 1 || !Number.isFinite(save.day) || !Number.isFinite(save.money) || !save.inventory) return false;
-      const inventory = save.inventory as InventoryState;
+      const save = JSON.parse(raw) as Partial<SessionSaveSnapshot> | null;
+      if (
+        !save ||
+        typeof save !== 'object' ||
+        save.version !== 1 ||
+        !Number.isFinite(save.day) ||
+        !Number.isFinite(save.money) ||
+        !save.inventory ||
+        typeof save.inventory !== 'object'
+      ) {
+        return false;
+      }
+      const inventory = save.inventory as Partial<InventoryState>;
       const requiredIngredientIds: RawIngredientId[] = ['banh_trang', 'kho_bo', 'trung_cut', 'xoai', 'rau_ram', 'tac'];
-      if (!requiredIngredientIds.every((id) => Number.isFinite(inventory[id]) && inventory[id] >= 0)) return false;
+      if (!requiredIngredientIds.every((id) => Number.isFinite(inventory[id]) && (inventory[id] as number) >= 0)) return false;
+
+      const safeNonNegInt = (v: unknown, fallback = 0): number =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : fallback;
+      const safeNonNegNum = (v: unknown, fallback = 0): number =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
 
       this.audio.unlock();
-      this.money = Math.max(0, Math.floor(save.money!));
+      this.money = safeNonNegInt(save.money, 0);
       this.playerProgress = { ...this.playerProgress, wallet: this.money };
-      this.xu = Math.max(0, Math.floor(save.xu ?? 0));
-      this.score = Math.max(0, Math.floor(save.score ?? 0));
-      this.ordersServed = Math.max(0, Math.floor(save.ordersServed ?? 0));
-      this.perfectOrders = Math.max(0, Math.floor(save.perfectOrders ?? 0));
-      this.raidsSurvived = Math.max(0, Math.floor(save.raidsSurvived ?? 0));
-      this.redChairs = Math.max(0, Math.floor(save.redChairs ?? 3));
-      this.maxRedChairs = Math.max(1, Math.floor(save.maxRedChairs ?? 4));
-      this.day = Math.max(1, Math.floor(save.day!));
-      this.dayDuration = Math.max(0, Math.floor(save.dayDuration ?? 600));
-      this.dayTimeLeft = Math.max(0, Math.floor(save.dayTimeLeft ?? this.dayDuration));
-      this.dayElapsedTime = Math.max(0, Number(save.dayElapsedTime ?? 0));
+      this.xu = safeNonNegInt(save.xu, 0);
+      this.score = safeNonNegInt(save.score, 0);
+      this.ordersServed = safeNonNegInt(save.ordersServed, 0);
+      this.perfectOrders = safeNonNegInt(save.perfectOrders, 0);
+      this.raidsSurvived = safeNonNegInt(save.raidsSurvived, 0);
+      this.maxRedChairs = Math.max(1, safeNonNegInt(save.maxRedChairs, 4));
+      this.redChairs = Math.min(this.maxRedChairs, safeNonNegInt(save.redChairs, 3));
+      this.day = Math.max(1, safeNonNegInt(save.day, 1));
+      this.dayDuration = safeNonNegInt(save.dayDuration, 600);
+      this.dayTimeLeft = Math.min(this.dayDuration, safeNonNegInt(save.dayTimeLeft, this.dayDuration));
+      this.dayElapsedTime = safeNonNegNum(save.dayElapsedTime, 0);
+
+      const baseInv = emptyInventory();
       this.inventory = {
-        ...emptyInventory(),
-        ...inventory,
-        pho_mai: Number.isFinite(inventory.pho_mai) && inventory.pho_mai >= 0 ? inventory.pho_mai : 0,
-        tran_chau: Number.isFinite(inventory.tran_chau) && inventory.tran_chau >= 0 ? inventory.tran_chau : 0,
-        sau_rieng: Number.isFinite(inventory.sau_rieng) && inventory.sau_rieng >= 0 ? inventory.sau_rieng : 0,
-        nuoc_cot_dua: Number.isFinite(inventory.nuoc_cot_dua) && inventory.nuoc_cot_dua >= 0 ? inventory.nuoc_cot_dua : 0,
+        banh_trang: safeNonNegInt(inventory.banh_trang, baseInv.banh_trang),
+        kho_bo: safeNonNegInt(inventory.kho_bo, baseInv.kho_bo),
+        trung_cut: safeNonNegInt(inventory.trung_cut, baseInv.trung_cut),
+        xoai: safeNonNegInt(inventory.xoai, baseInv.xoai),
+        rau_ram: safeNonNegInt(inventory.rau_ram, baseInv.rau_ram),
+        tac: safeNonNegInt(inventory.tac, baseInv.tac),
+        pho_mai: safeNonNegInt(inventory.pho_mai, 0),
+        tran_chau: safeNonNegInt(inventory.tran_chau, 0),
+        sau_rieng: safeNonNegInt(inventory.sau_rieng, 0),
+        nuoc_cot_dua: safeNonNegInt(inventory.nuoc_cot_dua, 0),
       };
+
       this.vehicleLevel = save.vehicleLevel === 2 || save.vehicleLevel === 3 ? save.vehicleLevel : 1;
-      this.upgrades = { ...freshUpgrades(), ...(save.upgrades ?? {}) };
-      this.dayRevenue = Math.max(0, Math.floor(save.dayRevenue ?? 0));
-      this.dayIngredientSpend = Math.max(0, Math.floor(save.dayIngredientSpend ?? 0));
-      this.dayFinesCost = Math.max(0, Math.floor(save.dayFinesCost ?? 0));
-      this.dayOrdersCompleted = Math.max(0, Math.floor(save.dayOrdersCompleted ?? 0));
-      this.dayRentCost = Math.max(0, Math.floor(save.dayRentCost ?? 25000));
-      this.loanDebt = Math.max(0, Math.floor(save.loanDebt ?? 0));
-      if (save.dayPnl && typeof save.dayPnl === 'object') this.dayPnl = { ...freshDayPnl(this.day), ...save.dayPnl };
+      const rawUpgrades = (save.upgrades && typeof save.upgrades === 'object' ? save.upgrades : {}) as Partial<ShopUpgrades>;
+      this.upgrades = {
+        depToOng: rawUpgrades.depToOng === true,
+        loaKeoKeo: rawUpgrades.loaKeoKeo === true,
+        gheBatTu: rawUpgrades.gheBatTu === true,
+        ledRgb: rawUpgrades.ledRgb === true,
+        cursedMenu: rawUpgrades.cursedMenu === true,
+        diyMixer: rawUpgrades.diyMixer === true,
+      };
+
+      this.dayRevenue = safeNonNegInt(save.dayRevenue, 0);
+      this.dayIngredientSpend = safeNonNegInt(save.dayIngredientSpend, 0);
+      this.dayFinesCost = safeNonNegInt(save.dayFinesCost, 0);
+      this.dayOrdersCompleted = safeNonNegInt(save.dayOrdersCompleted, 0);
+      this.dayRentCost = safeNonNegInt(save.dayRentCost, 25000);
+      this.loanDebt = safeNonNegInt(save.loanDebt, 0);
+      if (save.dayPnl && typeof save.dayPnl === 'object') {
+        const basePnl = freshDayPnl(this.day);
+        this.dayPnl = {
+          day: Math.max(1, safeNonNegInt(save.dayPnl.day, basePnl.day)),
+          revenue: safeNonNegInt(save.dayPnl.revenue, basePnl.revenue),
+          ingredientCosts: safeNonNegInt(save.dayPnl.ingredientCosts, basePnl.ingredientCosts),
+          rentCost: safeNonNegInt(save.dayPnl.rentCost, basePnl.rentCost),
+          finesCost: safeNonNegInt(save.dayPnl.finesCost, basePnl.finesCost),
+          loanInterestCost: safeNonNegInt(save.dayPnl.loanInterestCost, basePnl.loanInterestCost),
+          lotteryWin: safeNonNegInt(save.dayPnl.lotteryWin, basePnl.lotteryWin),
+          lotteryTickets: safeNonNegInt(save.dayPnl.lotteryTickets, basePnl.lotteryTickets),
+          netProfit: typeof save.dayPnl.netProfit === 'number' && Number.isFinite(save.dayPnl.netProfit)
+            ? Math.floor(save.dayPnl.netProfit)
+            : basePnl.netProfit,
+          ordersCompleted: safeNonNegInt(save.dayPnl.ordersCompleted, basePnl.ordersCompleted),
+          closedEarlyReason: typeof save.dayPnl.closedEarlyReason === 'string'
+            ? save.dayPnl.closedEarlyReason.slice(0, 160)
+            : basePnl.closedEarlyReason,
+        };
+      }
       this.dayManager.recalculate(this.day);
       this.resumeDayShift = save.resumeDayShift === true;
       this.tutorialMode = save.tutorialMode === true;

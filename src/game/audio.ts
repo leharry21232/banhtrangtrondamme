@@ -1,4 +1,10 @@
-export type BgmMode = 'NONE' | 'CHILL_LOFI' | 'CHAOTIC_RAID';
+export type BgmMode =
+  | 'NONE'
+  | 'CHILL_LOFI'
+  | 'CHAOTIC_RAID'
+  | 'RUSH_HOUR'
+  | 'MYSTIC_TAROT'
+  | 'BOSS_DUEL';
 
 export interface AudioSettings {
   muted: boolean;
@@ -343,7 +349,14 @@ export class GameAudio {
       this.bgmNextTime = now + 0.03;
     }
 
-    const baseVol = mode === 'CHAOTIC_RAID' ? 0.34 : 0.4;
+    const baseVolMap: Record<Exclude<BgmMode, 'NONE'>, number> = {
+      CHILL_LOFI: 0.4,
+      CHAOTIC_RAID: 0.34,
+      RUSH_HOUR: 0.36,
+      MYSTIC_TAROT: 0.38,
+      BOSS_DUEL: 0.35,
+    };
+    const baseVol = baseVolMap[mode];
     this.setBgmDuckTarget(ducked ? baseVol * 0.42 : baseVol);
 
     if (this.bgmNextTime < now - 0.15) {
@@ -352,19 +365,38 @@ export class GameAudio {
 
     const lookahead = 0.14;
     while (this.bgmNextTime < now + lookahead) {
-      if (this.bgmMode === 'CHILL_LOFI') {
-        this.scheduleChillLofiStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
-        const baseStep = 60 / 74 / 4;
-        const swingOffset = this.bgmStep % 2 === 0 ? 0.022 : -0.022;
-        this.bgmNextTime += baseStep + swingOffset;
-        this.bgmStep = (this.bgmStep + 1) % 128;
-        if (this.bgmStep === 0) {
-          this.lofiCycle = (this.lofiCycle + 1) % 2;
+      switch (this.bgmMode) {
+        case 'CHILL_LOFI': {
+          this.scheduleChillLofiStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
+          const baseStep = 60 / 74 / 4;
+          const swingOffset = this.bgmStep % 2 === 0 ? 0.022 : -0.022;
+          this.bgmNextTime += baseStep + swingOffset;
+          this.bgmStep = (this.bgmStep + 1) % 128;
+          if (this.bgmStep === 0) {
+            this.lofiCycle = (this.lofiCycle + 1) % 2;
+          }
+          break;
         }
-      } else {
-        this.scheduleChaoticRaidStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
-        this.bgmNextTime += 60 / 164 / 4;
-        this.bgmStep = (this.bgmStep + 1) % 32;
+        case 'CHAOTIC_RAID':
+          this.scheduleChaoticRaidStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
+          this.bgmNextTime += 60 / 164 / 4;
+          this.bgmStep = (this.bgmStep + 1) % 32;
+          break;
+        case 'RUSH_HOUR':
+          this.scheduleRushHourStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
+          this.bgmNextTime += 60 / 118 / 4;
+          this.bgmStep = (this.bgmStep + 1) % 64;
+          break;
+        case 'MYSTIC_TAROT':
+          this.scheduleMysticTarotStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
+          this.bgmNextTime += 60 / 62 / 4;
+          this.bgmStep = (this.bgmStep + 1) % 64;
+          break;
+        case 'BOSS_DUEL':
+          this.scheduleBossDuelStep(this.ctx, bus, this.bgmStep, this.bgmNextTime);
+          this.bgmNextTime += 60 / 148 / 4;
+          this.bgmStep = (this.bgmStep + 1) % 64;
+          break;
       }
     }
   }
@@ -704,6 +736,241 @@ export class GameAudio {
       this.playFilteredNoise(ctx, bus, time, 0.08, 0.12, 'bandpass', 1950, 0.9, 0.002);
     }
     this.playFilteredNoise(ctx, bus, time, 0.026, step % 2 === 0 ? 0.042 : 0.022, 'highpass', 7400, 0.7, 0.002);
+  }
+
+  private scheduleRushHourStep(ctx: AudioContext, bus: GainNode, step: number, time: number): void {
+    const bar = Math.floor(step / 16); // 0..3
+    const stepInBar = step % 16;
+
+    // 1) Funky bouncy bass (C -> Am -> F -> G)
+    const bassRoots = [130.81, 110.0, 87.31, 98.0];
+    const root = bassRoots[bar];
+    const bassPattern: Record<number, number> = {
+      0: root,
+      3: root * 1.5,
+      6: root,
+      8: root * 2,
+      10: root * 1.5,
+      12: root * 1.25,
+      14: root * 1.5,
+    };
+    const bassFreq = bassPattern[stepInBar];
+    if (bassFreq) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(bassFreq, time);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, time);
+      filter.frequency.exponentialRampToValueAtTime(280, time + 0.11);
+      this.applyEnvelope(g.gain, time, 0.14, 0.12, 0.004);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + 0.13);
+    }
+
+    // 2) Bright funky synth stabs
+    const chords: number[][] = [
+      [261.63, 329.63, 392.0], // C
+      [220.0, 261.63, 329.63], // Am
+      [174.61, 220.0, 261.63], // F
+      [196.0, 246.94, 293.66], // G
+    ];
+    if (stepInBar === 2 || stepInBar === 6 || stepInBar === 11 || stepInBar === 14) {
+      chords[bar].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq * 2, time);
+        this.applyEnvelope(g.gain, time, 0.045, 0.09, 0.004);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(time);
+        osc.stop(time + 0.1);
+      });
+    }
+
+    // 3) Upbeat arcade lead melody
+    const lead: Record<number, number> = {
+      0: 523.25, 2: 659.25, 4: 783.99, 7: 659.25, 10: 587.33, 12: 523.25,
+      16: 659.25, 18: 783.99, 20: 880.0, 24: 783.99, 28: 659.25,
+      32: 698.46, 34: 880.0, 36: 1046.5, 40: 880.0, 44: 783.99,
+      48: 783.99, 50: 880.0, 52: 987.77, 56: 783.99, 60: 659.25,
+    };
+    const leadFreq = lead[step];
+    if (leadFreq) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1800;
+      osc.frequency.setValueAtTime(leadFreq, time);
+      this.applyEnvelope(g.gain, time, 0.048, 0.16, 0.005);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + 0.18);
+    }
+
+    // 4) Four-on-the-floor disco/funk drums
+    if (stepInBar % 4 === 0) {
+      const kick = ctx.createOscillator();
+      const kg = ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(125, time);
+      kick.frequency.exponentialRampToValueAtTime(45, time + 0.11);
+      this.applyEnvelope(kg.gain, time, 0.22, 0.13, 0.003);
+      kick.connect(kg);
+      kg.connect(bus);
+      kick.start(time);
+      kick.stop(time + 0.14);
+    }
+    if (stepInBar === 4 || stepInBar === 12) {
+      this.playFilteredNoise(ctx, bus, time, 0.09, 0.11, 'bandpass', 1800, 1.0, 0.002);
+    }
+    if (stepInBar % 2 === 1) {
+      this.playFilteredNoise(ctx, bus, time, 0.045, 0.045, 'highpass', 6800, 0.8, 0.002);
+    }
+  }
+
+  private scheduleMysticTarotStep(ctx: AudioContext, bus: GainNode, step: number, time: number): void {
+    const dryBus: AudioNode = this.lofiDryBus ?? bus;
+    const sendBus: AudioNode | null = this.lofiSendBus;
+    const bar = Math.floor(step / 16); // 0..3
+    const stepInBar = step % 16;
+
+    // 1) Ethereal minor/suspended pad (Dm9 -> Bbmaj7 -> Gm9 -> Asus4)
+    const pads: number[][] = [
+      [146.83, 220.0, 261.63, 329.63],
+      [116.54, 174.61, 220.0, 293.66],
+      [98.0, 174.61, 233.08, 293.66],
+      [110.0, 164.81, 220.0, 293.66],
+    ];
+    if (stepInBar === 0) {
+      pads[bar].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime((i - 1.5) * 6, time); // Subtle chorus width
+        this.applyEnvelope(g.gain, time, i === 0 ? 0.09 : 0.042, 3.6, 0.45);
+        osc.connect(g);
+        g.connect(dryBus);
+        if (sendBus) g.connect(sendBus);
+        osc.start(time);
+        osc.stop(time + 3.7);
+      });
+    }
+
+    // 2) Crystal harp / mystic chime arpeggio
+    const chimes: Record<number, number> = {
+      2: 587.33, 6: 659.25, 10: 880.0, 14: 698.46,
+      18: 587.33, 24: 698.46, 28: 880.0,
+      34: 587.33, 38: 783.99, 44: 698.46,
+      50: 659.25, 54: 587.33, 58: 440.0, 62: 523.25,
+    };
+    const chimeFreq = chimes[step];
+    if (chimeFreq) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(chimeFreq, time);
+      this.applyEnvelope(g.gain, time, 0.065, 0.85, 0.012);
+      osc.connect(g);
+      g.connect(dryBus);
+      if (sendBus) g.connect(sendBus);
+      osc.start(time);
+      osc.stop(time + 0.9);
+    }
+
+    // 3) Soft deep pulse on beat 1
+    if (stepInBar === 0 || stepInBar === 10) {
+      const sub = ctx.createOscillator();
+      const sg = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(73.42, time);
+      sub.frequency.exponentialRampToValueAtTime(42, time + 0.25);
+      this.applyEnvelope(sg.gain, time, 0.12, 0.3, 0.02);
+      sub.connect(sg);
+      sg.connect(dryBus);
+      sub.start(time);
+      sub.stop(time + 0.32);
+    }
+  }
+
+  private scheduleBossDuelStep(ctx: AudioContext, bus: GainNode, step: number, time: number): void {
+    const stepInBar = step % 16;
+
+    // 1) Driving galloping bass (E minor / Phrygian)
+    const bassSeq = [
+      82.41, 82.41, 0, 82.41, 87.31, 0, 82.41, 98.0,
+      82.41, 82.41, 0, 110.0, 98.0, 0, 87.31, 82.41,
+    ];
+    const bassFreq = bassSeq[stepInBar];
+    if (bassFreq > 0) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(bassFreq, time);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(720, time);
+      filter.frequency.exponentialRampToValueAtTime(220, time + 0.09);
+      this.applyEnvelope(g.gain, time, 0.15, 0.095, 0.003);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + 0.105);
+    }
+
+    // 2) Sharp Hirajoshi-scale shamisen/synth lead (E, F#, G, B, C)
+    const melody: Record<number, number> = {
+      0: 659.25, 3: 739.99, 6: 783.99, 8: 987.77, 12: 783.99, 14: 739.99,
+      16: 659.25, 20: 523.25, 22: 493.88, 24: 659.25, 28: 739.99,
+      32: 987.77, 35: 1046.5, 38: 987.77, 40: 783.99, 44: 739.99, 46: 659.25,
+      48: 783.99, 52: 739.99, 56: 659.25, 60: 493.88, 62: 523.25,
+    };
+    const melFreq = melody[step];
+    if (melFreq) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(melFreq, time);
+      filter.type = 'bandpass';
+      filter.frequency.value = 1600;
+      filter.Q.value = 1.4;
+      this.applyEnvelope(g.gain, time, 0.09, 0.14, 0.003);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + 0.16);
+    }
+
+    // 3) Taiko-style punchy percussion
+    if (stepInBar === 0 || stepInBar === 6 || stepInBar === 8 || stepInBar === 14) {
+      const taiko = ctx.createOscillator();
+      const tg = ctx.createGain();
+      taiko.type = 'sine';
+      taiko.frequency.setValueAtTime(155, time);
+      taiko.frequency.exponentialRampToValueAtTime(48, time + 0.11);
+      this.applyEnvelope(tg.gain, time, 0.24, 0.12, 0.003);
+      taiko.connect(tg);
+      tg.connect(bus);
+      taiko.start(time);
+      taiko.stop(time + 0.13);
+    }
+    if (stepInBar === 4 || stepInBar === 12) {
+      this.playFilteredNoise(ctx, bus, time, 0.085, 0.13, 'bandpass', 2200, 1.1, 0.002);
+    }
+    this.playFilteredNoise(ctx, bus, time, 0.022, step % 2 === 0 ? 0.038 : 0.018, 'highpass', 7800, 0.8, 0.002);
   }
 
   public playSlice(): void {

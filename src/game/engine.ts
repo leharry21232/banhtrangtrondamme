@@ -1,4 +1,4 @@
-import { GameAudio } from './audio';
+import { GameAudio, type BgmMode } from './audio';
 import { ECONOMY_TUNING } from './economy';
 import { addProgress, buyStallUpgrade, getDecorationAttraction, getStallStageMeta, getToppingLockReason, getUnlockedSkills, isToppingUnlockedForPlayer, INITIAL_PLAYER_PROGRESS, resetWalletForNewGame, loadPlayerProgress, savePlayerProgress, xpRequiredForLevel, type PlayerProgress, type DecorationId, buyDecoration as purchaseDecoration, equipDecoration as applyDecoration, DIFFICULTY_SETTINGS, type GameDifficulty } from './progression';
 import { DayManager } from './dayManager';
@@ -906,7 +906,18 @@ export class GameEngine {
     return this.idSeq;
   };
 
+  private handleFirstAudioUnlock = (): void => {
+    this.audio.unlock();
+  };
+
   private bindEvents(): void {
+    // Try unlocking immediately (plays right away if browser allows autoplay)
+    // and ensure the very first tap/click/key anywhere unlocks AudioContext.
+    this.audio.unlock();
+    window.addEventListener('pointerdown', this.handleFirstAudioUnlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', this.handleFirstAudioUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', this.handleFirstAudioUnlock, { capture: true, passive: true });
+
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('orientationchange', this.handleResize);
     window.visualViewport?.addEventListener('resize', this.handleResize);
@@ -940,6 +951,9 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    window.removeEventListener('pointerdown', this.handleFirstAudioUnlock, { capture: true });
+    window.removeEventListener('touchstart', this.handleFirstAudioUnlock, { capture: true });
+    window.removeEventListener('keydown', this.handleFirstAudioUnlock, { capture: true });
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleResize);
     window.visualViewport?.removeEventListener('resize', this.handleResize);
@@ -5251,13 +5265,20 @@ export class GameEngine {
         this.updateCityTycoon(dt);
       }
 
-      const bgmMode =
-        this.screen !== 'PLAYING'
-          ? 'NONE'
-          : this.phase === 'RAID_WARNING' || this.phase === 'RAID_CHASE' || this.phase === 'WUXIA_COMBAT'
-          ? 'CHAOTIC_RAID'
-          : 'CHILL_LOFI';
-      const bgmDucked = this.shopOpen || this.loanModalOpen || this.flowRhythm.active;
+      let bgmMode: BgmMode = 'CHILL_LOFI';
+      if (this.screen === 'PLAYING') {
+        if (this.phase === 'WUXIA_COMBAT' || this.wuxiaCombat.active || this.bossFight.active) {
+          bgmMode = 'BOSS_DUEL';
+        } else if (this.phase === 'RAID_WARNING' || this.phase === 'RAID_CHASE') {
+          bgmMode = 'CHAOTIC_RAID';
+        } else if (this.tarot.active || this.baziReading.active) {
+          bgmMode = 'MYSTIC_TAROT';
+        } else if (this.waitingCustomers.length >= 3 || this.viralOrdersLeft > 0 || this.combo >= 4) {
+          bgmMode = 'RUSH_HOUR';
+        }
+      }
+      const bgmDucked =
+        this.screen === 'PAUSED' || this.shopOpen || this.loanModalOpen || this.flowRhythm.active;
       this.audio.updateBgm(bgmMode, bgmDucked);
 
       this.render();

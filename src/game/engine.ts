@@ -511,8 +511,8 @@ export class GameEngine {
 
   // Mechanic 7, 8, 9: Day/Night Tycoon, Inventory, VIPs & Garage
   private day = 1;
-  private dayDuration = 600; // Fixed 10-minute business day; long-term wallet persists between sessions.
-  private dayTimeLeft = 600;
+  private dayDuration = 300; // Fixed 5-minute sales shift; long-term wallet persists between sessions.
+  private dayTimeLeft = 300;
   private dayElapsedTime = 0;
   private resumeDayShift = false;
   private tutorialMode = false;
@@ -814,7 +814,7 @@ export class GameEngine {
       this.maxRedChairs = Math.max(1, safeNonNegInt(save.maxRedChairs, 4));
       this.redChairs = Math.min(this.maxRedChairs, safeNonNegInt(save.redChairs, 3));
       this.day = Math.max(1, safeNonNegInt(save.day, 1));
-      this.dayDuration = safeNonNegInt(save.dayDuration, 600);
+      this.dayDuration = 300;
       this.dayTimeLeft = Math.min(this.dayDuration, safeNonNegInt(save.dayTimeLeft, this.dayDuration));
       this.dayElapsedTime = safeNonNegNum(save.dayElapsedTime, 0);
 
@@ -1122,7 +1122,7 @@ export class GameEngine {
   }
 
   private getMaxStockPerItem(): number {
-    return this.vehicleLevel === 3 ? 35 : this.vehicleLevel === 2 ? 25 : 12;
+    return 100;
   }
 
   private hasEnoughIngredientsToOperate(): boolean {

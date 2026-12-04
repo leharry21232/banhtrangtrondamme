@@ -26,23 +26,23 @@ const VEHICLE_TIERS: VehicleTierMeta[] = [
   {
     level: 1,
     name: 'Rổ Nhựa Vỉa Hè',
-    capacity: 12,
+    capacity: 100,
     upgradeCost: 0,
-    perk: 'Sức chứa tối đa 12 đơn vị mỗi nguyên liệu.',
+    perk: 'Sức chứa tối đa 100 đơn vị mỗi nguyên liệu.',
   },
   {
     level: 3,
     name: 'Xe Đẩy Inox',
-    capacity: 25,
+    capacity: 100,
     upgradeCost: 5000,
-    perk: 'Nâng cấp lên 25 đơn vị mỗi nguyên liệu để bán cả ngày.',
+    perk: 'Xe đẩy inox gọn nhẹ, chứa tối đa 100 đơn vị mỗi nguyên liệu.',
   },
   {
     level: 5,
     name: 'Xe Tay Ga Air Blade',
-    capacity: 35,
+    capacity: 100,
     upgradeCost: 15000,
-    perk: 'Chứa 35 đơn vị/món + tặng 1 lần NÉ MIỄN PHÍ mỗi pha Trật Tự!',
+    perk: 'Chứa tối đa 100 đơn vị/món + tặng 1 lần NÉ MIỄN PHÍ mỗi pha Trật Tự!',
   },
 ];
 
@@ -59,9 +59,9 @@ function BusinessDayInfo({ dark = false }: { dark?: boolean }) {
       <Clock className={`w-5 h-5 shrink-0 ${dark ? 'text-[#FBBF24]' : 'text-amber-600'}`} />
       <div>
         <p className="text-xs font-extrabold">MÔ HÌNH KINH DOANH DÀI HẠN</p>
-        <p className={`text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}`}>Mỗi ngày kinh doanh kéo dài 10 phút trong game. Ví tiền, cấp độ và đồ trang trí được lưu lại khi bạn quay lại.</p>
+        <p className={`text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}`}>Mỗi ca buôn bán kéo dài 5 phút trong game. Ví tiền, cấp độ và đồ trang trí được lưu lại khi bạn quay lại.</p>
       </div>
-      <span className="ml-auto shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-extrabold text-slate-950">10 PHÚT / NGÀY</span>
+      <span className="ml-auto shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-extrabold text-slate-950">5 PHÚT / CA</span>
     </div>
   );
 }
@@ -179,8 +179,8 @@ const INITIAL_HUD: GameHudSnapshot = {
   },
   raidChanceBonus: 0,
   day: 1,
-  dayTimeLeft: 180,
-  dayDuration: 180,
+  dayTimeLeft: 300,
+  dayDuration: 300,
   dailyPacing: {
     currentDay: 1,
     customerSpawnTimer: 4.5,
@@ -205,7 +205,7 @@ const INITIAL_HUD: GameHudSnapshot = {
     sau_rieng: 0,
     nuoc_cot_dua: 0,
   },
-  maxStockPerItem: 12,
+  maxStockPerItem: 100,
   marketPrices: { ...BASE_MARKET_PRICES },
   newspaper: {
     id: 'steady_market',
